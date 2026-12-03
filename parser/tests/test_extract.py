@@ -181,7 +181,8 @@ def test_naurok_preset():
 def test_fetcher_handles_gzip():
     import gzip
 
-    body = gzip.compress("<html><body><p>Привіт, світ</p></body></html>".encode())
+    html = "<html><body><p>Привіт, світ</p></body></html>".encode()
+    bodies = {"/gzip.html": gzip.compress(html), "/fake.html": html, "/deflate.html": __import__("zlib").compress(html)}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
@@ -189,9 +190,11 @@ def test_fetcher_handles_gzip():
                 self.send_response(404)
                 self.end_headers()
                 return
+            body = bodies[self.path]
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Encoding", "gzip")
+            # /fake.html — сервер «бреше», що стиснув сторінку.
+            self.send_header("Content-Encoding", "deflate" if self.path == "/deflate.html" else "gzip")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -203,7 +206,8 @@ def test_fetcher_handles_gzip():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fetcher = Fetcher(allow_private=True)
     try:
-        assert "Привіт, світ" in fetcher.page(f"http://127.0.0.1:{server.server_port}/test.html")
+        for path in bodies:
+            assert "Привіт, світ" in fetcher.page(f"http://127.0.0.1:{server.server_port}{path}")
     finally:
         fetcher.close()
         server.shutdown()

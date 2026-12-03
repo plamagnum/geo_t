@@ -5,6 +5,7 @@ import base64
 import hashlib
 import ipaddress
 import socket
+import zlib
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
@@ -19,6 +20,32 @@ IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "
 
 class FetchError(Exception):
     pass
+
+
+def _decompress(raw: bytes, encoding: str, limit: int) -> bytes:
+    """Розпаковує тіло відповіді самостійно, бо деякі сайти помилково позначають стиснення.
+
+    Пробуємо gzip, zlib і «сирий» deflate. Якщо дані не стиснуті, повертаємо їх як є.
+    """
+    encoding = encoding.lower().strip()
+    if not encoding or encoding == "identity":
+        return raw
+    if encoding == "br":
+        try:
+            import brotli  # type: ignore[import-not-found]
+            return brotli.decompress(raw)[: limit + 1]
+        except Exception:  # noqa: BLE001
+            return raw
+    for wbits in (16 + zlib.MAX_WBITS, zlib.MAX_WBITS, -zlib.MAX_WBITS):
+        try:
+            d = zlib.decompressobj(wbits)
+            data = d.decompress(raw, limit + 1)
+            if len(data) > limit:
+                raise FetchError("файл завеликий")
+            return data
+        except zlib.error:
+            continue
+    return raw
 
 
 def _check_public(url: str) -> None:
@@ -39,7 +66,7 @@ def _check_public(url: str) -> None:
 class Fetcher:
     def __init__(self, allow_private: bool = False, timeout: float = 20.0):
         self.allow_private = allow_private
-        self.client = httpx.Client(headers={"User-Agent": USER_AGENT, "Accept-Language": "uk,en;q=0.7"}, timeout=timeout, follow_redirects=True)
+        self.client = httpx.Client(headers={"User-Agent": USER_AGENT, "Accept-Language": "uk,en;q=0.7", "Accept-Encoding": "identity"}, timeout=timeout, follow_redirects=True)
         self._robots: dict[str, RobotFileParser | None] = {}
 
     def close(self) -> None:
@@ -68,17 +95,21 @@ class Fetcher:
         with self.client.stream("GET", url) as res:
             if res.status_code >= 400:
                 raise FetchError(f"{url}: HTTP {res.status_code}")
-            body = bytearray()
-            for chunk in res.iter_bytes():
-                body.extend(chunk)
-                if len(body) > limit:
+            # Читаємо «сирі» байти й розпаковуємо самі: httpx падає з «Error -3 … incorrect header
+            # check», якщо сервер пише Content-Encoding: gzip, а надсилає нестиснуті дані.
+            raw = bytearray()
+            for chunk in res.iter_raw():
+                raw.extend(chunk)
+                if len(raw) > limit:
                     raise FetchError(f"{url}: файл завеликий")
             if not self.allow_private:
                 _check_public(str(res.url))
-            # iter_bytes() уже розпакував gzip/deflate/br, тож заголовки стиснення прибираємо,
-            # інакше httpx спробує розпакувати дані вдруге («Error -3 … incorrect header check»).
+            try:
+                body = _decompress(bytes(raw), res.headers.get("content-encoding", ""), limit)
+            except FetchError as exc:
+                raise FetchError(f"{url}: {exc}") from exc
             headers = {k: v for k, v in res.headers.items() if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}
-            return httpx.Response(res.status_code, headers=headers, content=bytes(body), request=res.request)
+            return httpx.Response(res.status_code, headers=headers, content=body, request=res.request)
 
     def page(self, url: str) -> str:
         if not self._allowed_by_robots(url):
