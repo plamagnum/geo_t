@@ -1,0 +1,22 @@
+import mongoose from "mongoose";
+
+const testSchema = new mongoose.Schema({
+  title: { type: String, required: true, trim: true, maxlength: 200 },
+  description: { type: String, default: "", maxlength: 3000 },
+  topic: { type: mongoose.Schema.Types.ObjectId, ref: "Topic", default: null },
+  grade: { type: Number, default: null, index: true },
+  questions: [{ type: mongoose.Schema.Types.ObjectId, ref: "Question" }],
+  settings: {
+    // off — без таймера; total — на весь тест; perQuestion — на кожне запитання.
+    timerMode: { type: String, enum: ["off", "total", "perQuestion"], default: "off" },
+    timerMinutes: { type: Number, default: 20, min: 1, max: 240 },
+    timerSeconds: { type: Number, default: 60, min: 10, max: 600 },
+    shuffleQuestions: { type: Boolean, default: true },
+    shuffleOptions: { type: Boolean, default: true },
+    // none — лише «здано»; score — оцінка; full — оцінка й розбір відповідей.
+    showResults: { type: String, enum: ["none", "score", "full"], default: "score" },
+    maxAttempts: { type: Number, default: 1, min: 1, max: 20 }
+  }
+}, { timestamps: true });
+
+export const Test = mongoose.model("Test", testSchema);

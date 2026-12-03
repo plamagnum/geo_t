@@ -1,0 +1,228 @@
+<script setup>
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { api } from "../../api.js";
+import { notify, notifyError } from "../../store.js";
+import { duration, dateTime, markClass } from "../../format.js";
+import QuestionView from "../../components/QuestionView.vue";
+import Icon from "../../components/Icon.vue";
+
+const route = useRoute();
+const router = useRouter();
+const attempt = ref(null);
+const title = ref("");
+const error = ref("");
+const answers = ref({});
+const current = ref(0);
+const remaining = ref(null);
+const busy = ref(false);
+const dirty = ref(false);
+let clockOffset = 0;
+let ticker = 0;
+let saveTimer = 0;
+
+const inProgress = computed(() => attempt.value?.status === "in_progress");
+const perQuestion = computed(() => attempt.value?.timer.mode === "perQuestion");
+const questions = computed(() => attempt.value?.questions || []);
+const reviewMode = computed(() => !inProgress.value && questions.value.some((q) => q.options.some((o) => o.correct !== undefined)));
+const answeredCount = computed(() => questions.value.filter((q) => (answers.value[q.id] || []).length).length);
+
+function apply(data) {
+  attempt.value = data.attempt;
+  if (data.title) title.value = data.title;
+  clockOffset = new Date(data.attempt.serverNow).getTime() - Date.now();
+  const map = {};
+  data.attempt.questions.forEach((q) => { map[q.id] = [...(q.selected || [])]; });
+  answers.value = map;
+  if (perQuestion.value) current.value = 0;
+  else current.value = Math.min(current.value, Math.max(0, data.attempt.questions.length - 1));
+  dirty.value = false;
+  tick();
+}
+
+async function load() {
+  try {
+    apply(await api.get(`/api/student/attempts/${route.params.id}`));
+  } catch (e) {
+    error.value = e.message;
+  }
+}
+
+function deadline() {
+  const a = attempt.value;
+  if (!a || !inProgress.value) return null;
+  if (a.timer.mode === "total") return a.deadlineAt;
+  if (a.timer.mode === "perQuestion") return a.cursorDeadlineAt;
+  return null;
+}
+
+function tick() {
+  const d = deadline();
+  if (!d) {
+    remaining.value = null;
+    return;
+  }
+  remaining.value = Math.max(0, (new Date(d).getTime() - (Date.now() + clockOffset)) / 1000);
+  if (remaining.value <= 0 && !busy.value) onTimeUp();
+}
+
+async function onTimeUp() {
+  if (perQuestion.value) {
+    notify("Час на запитання вийшов");
+    await next(true);
+  } else {
+    notify("Час вийшов — тест здано автоматично");
+    await submit(true);
+  }
+}
+
+watch(answers, () => {
+  if (!inProgress.value || perQuestion.value) return;
+  dirty.value = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 700);
+}, { deep: true });
+
+async function save() {
+  if (!dirty.value || !inProgress.value) return;
+  dirty.value = false;
+  try {
+    const res = await api.put(`/api/student/attempts/${attempt.value.id}/answers`, { answers: answers.value });
+    if (res.status !== "in_progress") await load();
+  } catch (e) {
+    dirty.value = true;
+    if (e.status === 409) await load();
+    else notifyError(e);
+  }
+}
+
+async function submit(auto = false) {
+  if (!auto) {
+    const left = questions.value.length - answeredCount.value;
+    if (!window.confirm(left ? `Без відповіді: ${left}. Здати тест?` : "Здати тест?")) return;
+  }
+  busy.value = true;
+  clearTimeout(saveTimer);
+  try {
+    const res = await api.post(`/api/student/attempts/${attempt.value.id}/submit`, { answers: answers.value });
+    apply(res);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (e) {
+    notifyError(e);
+    await load();
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function next(auto = false) {
+  const q = questions.value[0];
+  if (!q) return;
+  if (!auto && !(answers.value[q.id] || []).length && !window.confirm("Ви не обрали відповідь. Перейти далі? Повернутися буде не можна.")) return;
+  busy.value = true;
+  try {
+    apply(await api.post(`/api/student/attempts/${attempt.value.id}/next`, { question: q.id, selected: answers.value[q.id] || [] }));
+  } catch (e) {
+    notifyError(e);
+    await load();
+  } finally {
+    busy.value = false;
+  }
+}
+
+const beforeUnload = (event) => {
+  if (inProgress.value && dirty.value) {
+    save();
+    event.preventDefault();
+  }
+};
+
+onMounted(() => {
+  load();
+  ticker = setInterval(tick, 250);
+  window.addEventListener("beforeunload", beforeUnload);
+});
+onBeforeUnmount(() => {
+  clearInterval(ticker);
+  clearTimeout(saveTimer);
+  save();
+  window.removeEventListener("beforeunload", beforeUnload);
+});
+
+const lowTime = computed(() => remaining.value !== null && remaining.value <= (perQuestion.value ? 10 : 60));
+const progress = computed(() => {
+  const a = attempt.value;
+  if (!a) return 0;
+  return perQuestion.value ? a.cursor / a.total * 100 : answeredCount.value / Math.max(1, a.total) * 100;
+});
+const shown = computed(() => (inProgress.value ? [questions.value[current.value]].filter(Boolean) : questions.value));
+</script>
+
+<template>
+  <div v-if="error" class="alert alert-error">{{ error }} <RouterLink to="/student">До завдань</RouterLink></div>
+  <div v-else-if="!attempt" class="empty">Завантаження…</div>
+  <template v-else>
+    <div class="row" style="margin-bottom: 8px">
+      <button class="btn btn-ghost btn-sm" type="button" @click="router.push('/student')"><Icon name="back" :size="16" /> Завдання</button>
+    </div>
+    <h1>{{ title }}</h1>
+
+    <!-- Проходження -->
+    <template v-if="inProgress">
+      <div class="quiz-head">
+        <span v-if="remaining !== null" class="timer" :class="{ low: lowTime }" role="timer" aria-live="off"><Icon name="clock" :size="16" /> {{ duration(remaining) }}</span>
+        <span class="small muted nowrap">
+          <template v-if="perQuestion">Запитання {{ attempt.cursor + 1 }} з {{ attempt.total }}</template>
+          <template v-else>Відповіли: {{ answeredCount }} з {{ attempt.total }}</template>
+        </span>
+        <div class="progress" aria-hidden="true"><i :style="{ width: `${progress}%` }" /></div>
+        <button v-if="!perQuestion" class="btn btn-primary btn-sm" type="button" :disabled="busy" @click="submit(false)">Здати тест</button>
+      </div>
+
+      <div v-if="!perQuestion && questions.length > 1" class="qnav" aria-label="Перехід між запитаннями">
+        <button v-for="(q, i) in questions" :key="q.id" type="button" :class="{ current: i === current, answered: (answers[q.id] || []).length }" :aria-label="`Запитання ${i + 1}`" @click="current = i">{{ i + 1 }}</button>
+      </div>
+
+      <QuestionView
+        v-for="q in shown" :key="q.id" :question="q" :number="perQuestion ? attempt.cursor + 1 : current + 1"
+        :selected="answers[q.id] || []" :disabled="busy" @update:selected="answers[q.id] = $event"
+      />
+
+      <div class="row between mt">
+        <template v-if="perQuestion">
+          <span class="muted small">Повернутися до попередніх запитань не можна.</span>
+          <button class="btn btn-primary" type="button" :disabled="busy" @click="next(false)">{{ attempt.cursor + 1 >= attempt.total ? "Завершити" : "Далі" }} <Icon name="chevronRight" :size="18" /></button>
+        </template>
+        <template v-else>
+          <button class="btn" type="button" :disabled="current === 0" @click="current -= 1"><Icon name="chevronLeft" :size="18" /> Назад</button>
+          <button v-if="current < questions.length - 1" class="btn btn-primary" type="button" @click="current += 1">Далі <Icon name="chevronRight" :size="18" /></button>
+          <button v-else class="btn btn-primary" type="button" :disabled="busy" @click="submit(false)">Здати тест</button>
+        </template>
+      </div>
+      <p v-if="dirty" class="muted small">Збереження…</p>
+    </template>
+
+    <!-- Результат -->
+    <template v-else>
+      <div class="card result-hero">
+        <template v-if="attempt.mark !== undefined">
+          <div class="big-mark" :class="markClass(attempt.mark)">{{ attempt.mark }}</div>
+          <div>
+            <p class="mb0" style="font-size: 1.2rem"><b>Оцінка: {{ attempt.mark }} з 12</b></p>
+            <p class="mb0 muted">Бали: {{ attempt.score }} з {{ attempt.maxScore }} ({{ attempt.percent }}%)</p>
+            <p class="mb0 muted small">Здано {{ dateTime(attempt.submittedAt) }}<template v-if="attempt.autoSubmitted"> · автоматично після завершення часу</template><template v-if="attempt.late"> · із запізненням</template></p>
+          </div>
+        </template>
+        <div v-else>
+          <p class="mb0" style="font-size: 1.2rem"><b>Тест здано</b></p>
+          <p class="mb0 muted">Результат повідомить учитель. Здано {{ dateTime(attempt.submittedAt) }}.</p>
+        </div>
+      </div>
+      <template v-if="reviewMode">
+        <h2>Розбір відповідей</h2>
+        <QuestionView v-for="(q, i) in questions" :key="q.id" :question="q" :number="i + 1" :selected="q.selected || []" review />
+      </template>
+      <div class="row mt"><RouterLink class="btn btn-primary" to="/student">До завдань</RouterLink></div>
+    </template>
+  </template>
+</template>

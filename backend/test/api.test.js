@@ -1,0 +1,224 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import request from "supertest";
+import { setup, teardown, agentFor, registerStudent, PNG_1PX } from "./helpers.js";
+import { Submission } from "../src/models/index.js";
+
+let app;
+let admin;
+before(async () => {
+  app = await setup();
+  admin = await agentFor(app, "admin", "admin12345");
+});
+after(teardown);
+
+const QUESTIONS = {
+  topic: "Літосфера",
+  grade: 7,
+  questions: [
+    { text: "Найвища вершина світу?", options: ["Еверест", "Говерла", "Аконкагуа"], answer: 0 },
+    { text: "Які з цих — вулкани?", options: [{ text: "Етна", correct: true }, { text: "Кракатау", correct: true }, { text: "Монблан" }] },
+    { text: "Найбільший материк?", type: "single", options: ["Африка", "Євразія"], answers: [1], points: 2 }
+  ]
+};
+
+test("реєстрація: клас 6–9, унікальний логін, ролі", async () => {
+  const bad = await request(app).post("/api/auth/register").send({ name: "Іван Петренко", login: "ivan", password: "secret12", grade: 5 });
+  assert.equal(bad.status, 400);
+  const { agent, user } = await registerStudent(app, "ivan", 7);
+  assert.equal(user.role, "student");
+  assert.equal(user.grade, 7);
+  const dup = await request(app).post("/api/auth/register").send({ name: "Інший Іван", login: "IVAN", password: "secret12", grade: 7 });
+  assert.equal(dup.status, 409);
+  assert.equal((await agent.get("/api/admin/stats")).status, 403);
+  assert.equal((await request(app).get("/api/student/assignments")).status, 401);
+});
+
+test("імпорт JSON: перевірка, створення тем, помилки з номером запитання", async () => {
+  const broken = await admin.post("/api/admin/questions/import").send({ data: { questions: [QUESTIONS.questions[0], { text: "Без відповіді", options: ["a", "b"] }] } });
+  assert.equal(broken.status, 400);
+  assert.match(broken.body.error, /Запитання 2/);
+
+  const dry = await admin.post("/api/admin/questions/import").send({ data: QUESTIONS, dryRun: true });
+  assert.equal(dry.status, 200);
+  assert.equal(dry.body.count, 3);
+  assert.equal(dry.body.preview[1].type, "multiple");
+
+  const res = await admin.post("/api/admin/questions/import").send({ data: QUESTIONS, testTitle: "Літосфера — тест" });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.count, 3);
+  assert.equal(res.body.test.questions.length, 3);
+  const topics = await admin.get("/api/admin/topics");
+  assert.equal(topics.body.topics.length, 1);
+  assert.equal(topics.body.topics[0].questionCount, 3);
+
+  const exported = await admin.get("/api/admin/questions/export");
+  assert.equal(exported.body.questions.length, 3);
+  assert.equal(exported.body.questions[0].topic, "Літосфера");
+});
+
+async function makeTestAssignment(settings, targets) {
+  const { body } = await admin.get("/api/admin/questions?limit=10");
+  const ids = body.questions.map((q) => q._id);
+  const t = await admin.post("/api/admin/tests").send({ title: `Тест ${Math.random()}`, grade: 7, questions: ids, settings });
+  assert.equal(t.status, 201, t.text);
+  const a = await admin.post("/api/admin/assignments").send({ kind: "test", test: t.body.test._id, targets });
+  assert.equal(a.status, 201, a.text);
+  return { test: t.body.test, assignment: a.body.assignment, questions: body.questions };
+}
+
+test("тест: видимість за класом, приховані відповіді, підрахунок, ліміт спроб", async () => {
+  const { agent: student } = await registerStudent(app, "olena", 7);
+  const { agent: other } = await registerStudent(app, "taras", 8);
+  const { assignment, questions } = await makeTestAssignment({ timerMode: "total", timerMinutes: 5, showResults: "full", maxAttempts: 1 }, { grades: [7] });
+
+  assert.equal((await other.get("/api/student/assignments")).body.assignments.length, 0);
+  const list = await student.get("/api/student/assignments");
+  assert.equal(list.body.assignments.length, 1);
+  assert.equal(list.body.assignments[0].test.timer.mode, "total");
+
+  assert.equal((await other.post(`/api/student/assignments/${assignment._id}/start`)).status, 404);
+  const start = await student.post(`/api/student/assignments/${assignment._id}/start`);
+  assert.equal(start.status, 200, start.text);
+  const attempt = start.body.attempt;
+  assert.equal(attempt.questions.length, 3);
+  assert.ok(attempt.deadlineAt);
+  assert.ok(attempt.questions.every((q) => q.options.every((o) => !("correct" in o))));
+
+  // Повторний старт повертає ту саму спробу.
+  const again = await student.post(`/api/student/assignments/${assignment._id}/start`);
+  assert.equal(again.body.attempt.id, attempt.id);
+
+  // Відповіді: 1 — правильно, 2 — частково (1 з 2 правильних), 3 — неправильно.
+  const byText = Object.fromEntries(questions.map((q) => [q.text, q]));
+  const answers = {
+    [byText["Найвища вершина світу?"]._id]: [0],
+    [byText["Які з цих — вулкани?"]._id]: [0],
+    [byText["Найбільший материк?"]._id]: [0]
+  };
+  assert.equal((await student.put(`/api/student/attempts/${attempt.id}/answers`).send({ answers })).status, 200);
+  const done = await student.post(`/api/student/attempts/${attempt.id}/submit`).send({});
+  assert.equal(done.status, 200);
+  const r = done.body.attempt;
+  assert.equal(r.status, "checked");
+  assert.equal(r.maxScore, 4);
+  assert.equal(r.score, 1.5);
+  assert.equal(r.percent, 37.5);
+  assert.equal(r.mark, 5);
+  assert.ok(r.questions.some((q) => q.options.some((o) => o.correct === true)));
+
+  const retry = await student.post(`/api/student/assignments/${assignment._id}/start`);
+  assert.equal(retry.status, 409);
+
+  // Учитель видаляє спробу — учень може пройти ще раз.
+  await admin.delete(`/api/admin/submissions/${attempt.id}`);
+  const fresh = await student.post(`/api/student/assignments/${assignment._id}/start`);
+  assert.equal(fresh.status, 200);
+});
+
+test("тест: прострочений таймер завершує спробу автоматично", async () => {
+  const { agent: student, user } = await registerStudent(app, "petro", 9);
+  const { assignment } = await makeTestAssignment({ timerMode: "total", timerMinutes: 1 }, { grades: [], students: [user.id] });
+  const start = await student.post(`/api/student/assignments/${assignment._id}/start`);
+  assert.equal(start.status, 200, start.text);
+  await Submission.updateOne({ _id: start.body.attempt.id }, { $set: { deadlineAt: new Date(Date.now() - 60_000) } });
+  const save = await student.put(`/api/student/attempts/${start.body.attempt.id}/answers`).send({ answers: {} });
+  assert.equal(save.status, 409);
+  const view = await student.get(`/api/student/attempts/${start.body.attempt.id}`);
+  assert.equal(view.body.attempt.status, "checked");
+  assert.equal(view.body.attempt.autoSubmitted, true);
+  assert.equal(view.body.attempt.mark, 1);
+});
+
+test("тест: таймер на кожне запитання — по одному запитанню, без повернення", async () => {
+  const { agent: student, user } = await registerStudent(app, "maria", 6);
+  const { assignment } = await makeTestAssignment({ timerMode: "perQuestion", timerSeconds: 30, shuffleQuestions: false }, { students: [user.id] });
+  const start = await student.post(`/api/student/assignments/${assignment._id}/start`);
+  let attempt = start.body.attempt;
+  assert.equal(attempt.questions.length, 1);
+  assert.equal(attempt.cursor, 0);
+  assert.ok(attempt.cursorDeadlineAt);
+  const next = await student.post(`/api/student/attempts/${attempt.id}/next`).send({ question: attempt.questions[0].id, selected: [0] });
+  attempt = next.body.attempt;
+  assert.equal(attempt.cursor, 1);
+  // Час на друге запитання минув — сервер переходить далі сам.
+  await Submission.updateOne({ _id: attempt.id }, { $set: { cursorStartedAt: new Date(Date.now() - 45_000) } });
+  attempt = (await student.get(`/api/student/attempts/${attempt.id}`)).body.attempt;
+  assert.equal(attempt.cursor, 2);
+  const last = await student.post(`/api/student/attempts/${attempt.id}/next`).send({ question: attempt.questions[0].id, selected: [1] });
+  assert.equal(last.body.attempt.status, "checked");
+});
+
+test("контурна карта: чернетка, здача з зображенням, перевірка вчителем, повернення", async () => {
+  const { agent: student, user } = await registerStudent(app, "oksana", 8);
+  const mw = await admin.post("/api/admin/mapworks").send({ title: "Рельєф Африки", baseMap: "africa", grade: 8, tasks: ["Познач Кіліманджаро"] });
+  assert.equal(mw.status, 201, mw.text);
+  const bad = await admin.post("/api/admin/mapworks").send({ title: "x", baseMap: "mars" });
+  assert.equal(bad.status, 400);
+  const dueAt = new Date(Date.now() - 1000).toISOString();
+  const a = await admin.post("/api/admin/assignments").send({ kind: "map", mapWork: mw.body.mapWork._id, targets: { grades: [8] }, availableFrom: new Date(Date.now() - 5000).toISOString(), dueAt, allowLate: true });
+  assert.equal(a.status, 201, a.text);
+  const id = a.body.assignment._id;
+
+  const view = await student.get(`/api/student/assignments/${id}/map`);
+  assert.equal(view.body.mapWork.baseMap, "africa");
+  assert.equal(view.body.submission, null);
+  const objects = [{ type: "stamp", symbol: "peak", x: 500, y: 400, r: 10, color: "#111" }];
+  assert.equal((await student.put(`/api/student/assignments/${id}/map`).send({ objects })).status, 200);
+  const submitted = await student.post(`/api/student/assignments/${id}/map/submit`).send({ objects, image: PNG_1PX });
+  assert.equal(submitted.status, 200, submitted.text);
+  assert.equal(submitted.body.submission.status, "submitted");
+  assert.equal(submitted.body.submission.late, true);
+  assert.match(submitted.body.submission.image, /^\/uploads\/maps\/.+\.png$/);
+  assert.equal((await student.get(submitted.body.submission.image)).status, 200);
+  assert.equal((await student.put(`/api/student/assignments/${id}/map`).send({ objects: [] })).status, 409);
+
+  const list = await admin.get(`/api/admin/submissions?kind=map&grade=8&student=${user.id}`);
+  assert.equal(list.body.total, 1);
+  assert.equal(list.body.toCheck, 1);
+  const subId = list.body.submissions[0].id;
+  const detail = await admin.get(`/api/admin/submissions/${subId}`);
+  assert.equal(detail.body.submission.objects.length, 1);
+  assert.equal(detail.body.submission.mapWork.baseMap, "africa");
+
+  const returned = await admin.patch(`/api/admin/submissions/${subId}`).send({ status: "returned", comment: "Додай річку Ніл" });
+  assert.equal(returned.body.submission.status, "returned");
+  assert.equal((await student.put(`/api/student/assignments/${id}/map`).send({ objects: [...objects, objects[0]] })).status, 200);
+  await student.post(`/api/student/assignments/${id}/map/submit`).send({ objects, image: PNG_1PX });
+  const checked = await admin.patch(`/api/admin/submissions/${subId}`).send({ status: "checked", mark: 11, comment: "Молодець" });
+  assert.equal(checked.body.submission.mark, 11);
+  const results = await student.get("/api/student/results");
+  assert.equal(results.body.results[0].mark, 11);
+  assert.equal(results.body.results[0].comment, "Молодець");
+
+  const csv = await admin.get("/api/admin/submissions/export.csv?grade=8");
+  assert.equal(csv.status, 200);
+  assert.match(csv.text, /Рельєф Африки/);
+});
+
+test("завдання для окремого учня видно лише йому", async () => {
+  const { agent: a, user } = await registerStudent(app, "solo1", 6);
+  const { agent: b } = await registerStudent(app, "solo2", 6);
+  const mw = await admin.post("/api/admin/mapworks").send({ title: "Україна", baseMap: "ukraine" });
+  await admin.post("/api/admin/assignments").send({ kind: "map", mapWork: mw.body.mapWork._id, targets: { students: [user.id] } });
+  assert.equal((await a.get("/api/student/assignments")).body.assignments.length, 1);
+  assert.equal((await b.get("/api/student/assignments")).body.assignments.length, 0);
+});
+
+test("парсер: створення завдання та імпорт результатів", async () => {
+  const bad = await admin.post("/api/admin/parser/jobs").send({ preset: "generic", urls: [] });
+  assert.equal(bad.status, 400);
+  const job = await admin.post("/api/admin/parser/jobs").send({ preset: "generic", html: "<div class=q>1</div>", selectors: { question: ".q" } });
+  assert.equal(job.status, 201, job.text);
+  const { ParseJob } = await import("../src/models/index.js");
+  const doc = await ParseJob.findById(job.body.job._id);
+  doc.status = "done";
+  doc.items.push({ text: "Столиця України?", options: [{ text: "Київ", correct: true }, { text: "Львів" }], type: "single" });
+  await doc.save();
+  const detail = await admin.get(`/api/admin/parser/jobs/${doc._id}`);
+  const item = detail.body.job.items[0];
+  const imp = await admin.post(`/api/admin/parser/jobs/${doc._id}/import`).send({ items: [{ itemId: item._id, question: { text: item.text, options: item.options } }], grade: 8 });
+  assert.equal(imp.status, 201, imp.text);
+  const after = await admin.get(`/api/admin/parser/jobs/${doc._id}`);
+  assert.equal(after.body.job.items[0].imported, true);
+});

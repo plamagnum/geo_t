@@ -1,0 +1,15 @@
+import { z } from "zod";
+import mongoose from "mongoose";
+import { GRADES } from "../../config.js";
+
+export const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), "некоректний ідентифікатор");
+export const optionalId = z.union([objectId, z.literal(""), z.null()]).optional().transform((v) => v || null);
+export const grade = z.union([z.coerce.number().int().refine((g) => GRADES.includes(g), "клас має бути від 6 до 9"), z.literal(""), z.null()])
+  .optional().transform((v) => (v === "" || v === undefined ? null : v));
+export const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function pageParams(query, maxLimit = 200) {
+  const limit = Math.min(maxLimit, Math.max(1, Number(query.limit) || 50));
+  const page = Math.max(1, Number(query.page) || 1);
+  return { limit, page, skip: (page - 1) * limit };
+}

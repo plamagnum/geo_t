@@ -1,0 +1,824 @@
+// Рушій контурної карти: основа (суходіл, вода, кордони, сітка), позначки учня, масштаб, інструменти.
+// Не залежить від Vue: компонент OutlineEditor.vue лише керує ним.
+import { MAPS } from "./maps.js";
+import { STAMPS, COLORS, circle } from "./stamps.js";
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const W = 1000;
+
+// ------------------------------------------------------------------- Дані
+let geoPromise = null;
+export function loadGeoData() {
+  if (!geoPromise) {
+    geoPromise = fetch("/geo-data.json").then((r) => {
+      if (!r.ok) throw new Error("Не вдалося завантажити контури материків");
+      return r.json();
+    }).catch((error) => {
+      geoPromise = null;
+      throw error;
+    });
+  }
+  return geoPromise;
+}
+
+const decode = (text, scale) => (text ? text.split(";").map((part) => {
+  const numbers = part.split(",");
+  const points = [];
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i + 1 < numbers.length; i += 2) {
+    x += Number(numbers[i]);
+    y += Number(numbers[i + 1]);
+    points.push([x / scale, y / scale]);
+  }
+  return points;
+}) : []);
+
+const decoded = new Map();
+function layerData(data, detail) {
+  const key = detail || "world";
+  if (!decoded.has(key)) {
+    const source = detail ? data.detail[detail] : data;
+    decoded.set(key, {
+      clip: detail ? source.bbox : null,
+      land: decode(source.land, data.scale),
+      lakes: decode(source.lakes, data.scale),
+      rivers: decode(source.rivers, data.scale),
+      borders: decode(source.borders, data.scale)
+    });
+  }
+  return decoded.get(key);
+}
+
+// ------------------------------------------------------- Побудова основи карти
+const bases = new Map();
+export function buildBase(data, key) {
+  if (bases.has(key)) return bases.get(key);
+  const map = MAPS[key];
+  const H = W / map.aspect;
+  const hw = map.half;
+  const hh = hw / map.aspect;
+  const [ox, oy] = map.offset || [0, 0];
+  const project = (lon, lat) => {
+    const [x, y] = map.projection(lon, lat);
+    return [(x - ox + hw) / (2 * hw) * W, (oy + hh - y) / (2 * hh) * H];
+  };
+  const layers = layerData(data, map.detail);
+  const visible = (points) => {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    points.forEach(([x, y]) => {
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    });
+    return x1 > -W * 0.05 && x0 < W * 1.05 && y1 > -H * 0.05 && y0 < H * 1.05;
+  };
+  // Штучні ребра (шов 180°, полюс, межа вирізаного фрагмента) не обводимо.
+  const clip = layers.clip;
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  const artificial = (a, b) => (Math.abs(a[0]) > 179.99 && Math.abs(b[0]) > 179.99)
+    || (a[1] < -89.99 && b[1] < -89.99)
+    || (clip && ((near(a[0], clip[0]) && near(b[0], clip[0])) || (near(a[0], clip[2]) && near(b[0], clip[2]))
+      || (near(a[1], clip[1]) && near(b[1], clip[1])) || (near(a[1], clip[3]) && near(b[1], clip[3]))));
+  const addPolygons = (rings, fillPath, strokePath) => {
+    rings.forEach((ring) => {
+      const points = ring.map(([lon, lat]) => project(lon, lat));
+      if (!visible(points)) return;
+      points.forEach(([x, y], k) => (k ? fillPath.lineTo(x, y) : fillPath.moveTo(x, y)));
+      fillPath.closePath();
+      let pen = false;
+      for (let k = 1; k < ring.length; k += 1) {
+        if (artificial(ring[k - 1], ring[k])) {
+          pen = false;
+          continue;
+        }
+        if (!pen) strokePath.moveTo(points[k - 1][0], points[k - 1][1]);
+        strokePath.lineTo(points[k][0], points[k][1]);
+        pen = true;
+      }
+    });
+  };
+  const addLines = (lines, path) => {
+    lines.forEach((line) => {
+      const points = line.map(([lon, lat]) => project(lon, lat));
+      if (!visible(points)) return;
+      points.forEach(([x, y], k) => (k ? path.lineTo(x, y) : path.moveTo(x, y)));
+    });
+  };
+  const land = new Path2D();
+  const coast = new Path2D();
+  const lakes = new Path2D();
+  const lakeShore = new Path2D();
+  const rivers = new Path2D();
+  const borders = new Path2D();
+  addPolygons(layers.land, land, coast);
+  addPolygons(layers.lakes, lakes, lakeShore);
+  addLines(layers.rivers, rivers);
+  addLines(layers.borders, borders);
+
+  const g = map.grid;
+  const sampleStep = g / 10;
+  const graticule = new Path2D();
+  const gridLines = [];
+  for (let lon = -180; lon < 180; lon += g) {
+    const points = [];
+    for (let lat = -90; lat <= 90.0001; lat += sampleStep) points.push(project(lon, Math.min(90, lat)));
+    if (!visible(points)) continue;
+    points.forEach(([x, y], k) => (k ? graticule.lineTo(x, y) : graticule.moveTo(x, y)));
+    gridLines.push({ kind: "lon", value: lon, points });
+  }
+  for (let lat = -90 + g; lat < 90; lat += g) {
+    if (Math.abs(lat) > 85) continue;
+    const points = [];
+    for (let lon = -180; lon <= 180.0001; lon += sampleStep) points.push(project(lon, lat));
+    if (!visible(points)) continue;
+    points.forEach(([x, y], k) => (k ? graticule.lineTo(x, y) : graticule.moveTo(x, y)));
+    gridLines.push({ kind: "lat", value: lat, points });
+  }
+  const parallel = (lat) => {
+    const path = new Path2D();
+    for (let lon = -180, k = 0; lon <= 180.0001; lon += 0.5, k += 1) {
+      const [x, y] = project(lon, lat);
+      if (k) path.lineTo(x, y);
+      else path.moveTo(x, y);
+    }
+    return path;
+  };
+  const equator = parallel(0);
+  const special = new Path2D();
+  [23.44, -23.44, 66.56, -66.56].forEach((lat) => special.addPath(parallel(lat)));
+  const answers = map.answers.map(([name, lon, lat, type]) => {
+    const [x, y] = project(lon, lat);
+    return { name, x, y, type };
+  });
+  const base = { key, title: map.title, W, H, land, coast, lakes, lakeShore, rivers, borders, graticule, gridLines, equator, special, answers };
+  bases.set(key, base);
+  return base;
+}
+
+// ---------------------------------------------------------------- Малювання
+const frameFor = (base, w, h, view) => {
+  const s = w / base.W * view.zoom;
+  return { s, tx: w / 2 - view.cx * s, ty: h / 2 - view.cy * s, w, h };
+};
+
+function paintBase(target, base, f, ratio, layers) {
+  target.save();
+  target.setTransform(ratio, 0, 0, ratio, 0, 0);
+  target.clearRect(0, 0, f.w, f.h);
+  target.setTransform(ratio * f.s, 0, 0, ratio * f.s, ratio * f.tx, ratio * f.ty);
+  const px = 1 / f.s;
+  target.fillStyle = "#dcedf6";
+  target.fillRect(0, 0, base.W, base.H);
+  target.fillStyle = "#fffdf6";
+  target.fill(base.land, "evenodd");
+  if (layers.water) {
+    target.fillStyle = "#dcedf6";
+    target.fill(base.lakes, "evenodd");
+    target.strokeStyle = "#4b8fbf";
+    target.lineWidth = 0.7 * px;
+    target.stroke(base.lakeShore);
+    target.strokeStyle = "#3f8dc6";
+    target.lineWidth = 0.9 * px;
+    target.lineJoin = "round";
+    target.stroke(base.rivers);
+  }
+  if (layers.borders) {
+    target.strokeStyle = "#b0417a";
+    target.lineWidth = 0.9 * px;
+    target.setLineDash([4 * px, 2.5 * px]);
+    target.stroke(base.borders);
+    target.setLineDash([]);
+  }
+  if (layers.grid) {
+    target.strokeStyle = "rgba(60,120,160,.45)";
+    target.lineWidth = 0.6 * px;
+    target.stroke(base.graticule);
+    target.strokeStyle = "rgba(40,90,130,.8)";
+    target.lineWidth = 1.1 * px;
+    target.stroke(base.equator);
+    target.setLineDash([5 * px, 4 * px]);
+    target.lineWidth = 0.8 * px;
+    target.stroke(base.special);
+    target.setLineDash([]);
+  }
+  target.strokeStyle = "#2c5a78";
+  target.lineWidth = 1 * px;
+  target.lineJoin = "round";
+  target.stroke(base.coast);
+  target.strokeStyle = "#24332a";
+  target.lineWidth = 2 * px;
+  target.strokeRect(0, 0, base.W, base.H);
+  target.restore();
+  if (layers.grid) paintGridLabels(target, base, f, ratio);
+}
+
+const gridLabel = (kind, value) => {
+  if (value === 0) return "0°";
+  const abs = Math.abs(value);
+  if (kind === "lat") return `${abs}° ${value > 0 ? "пн" : "пд"}`;
+  if (abs === 180) return "180°";
+  return `${abs}° ${value > 0 ? "сх" : "зх"}`;
+};
+
+function paintGridLabels(target, base, f, ratio) {
+  target.save();
+  target.setTransform(ratio, 0, 0, ratio, 0, 0);
+  target.font = "600 10px system-ui";
+  target.lineWidth = 3;
+  target.strokeStyle = "rgba(255,255,255,.85)";
+  target.fillStyle = "#2c5a78";
+  const pad = 4;
+  const used = [];
+  base.gridLines.forEach((line) => {
+    let best = null;
+    line.points.forEach(([mx, my]) => {
+      const x = mx * f.s + f.tx;
+      const y = my * f.s + f.ty;
+      if (x < pad || y < pad || x > f.w - pad || y > f.h - pad) return;
+      if (line.kind === "lon" ? (!best || y > best[1]) : (!best || x < best[0])) best = [x, y];
+    });
+    if (!best) return;
+    const edge = Math.min(best[0], best[1], f.w - best[0], f.h - best[1]);
+    if (edge > 40) return;
+    const text = gridLabel(line.kind, line.value);
+    const width = target.measureText(text).width;
+    let [x, y] = best;
+    if (line.kind === "lon") {
+      target.textAlign = "center";
+      x = clamp(x, width / 2 + 3, f.w - width / 2 - 3);
+      y = Math.min(y, f.h - 6) - 2;
+    } else {
+      target.textAlign = "left";
+      x = Math.max(x, 4) + 2;
+      y -= 3;
+    }
+    if (used.some(([ux, uy]) => Math.abs(ux - x) < width && Math.abs(uy - y) < 11)) return;
+    used.push([x, y]);
+    target.strokeText(text, x, y);
+    target.fillText(text, x, y);
+  });
+  target.restore();
+}
+
+function drawArrowHead(target, a, b, size) {
+  const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  target.beginPath();
+  target.moveTo(b[0], b[1]);
+  target.lineTo(b[0] - size * Math.cos(angle - 0.45), b[1] - size * Math.sin(angle - 0.45));
+  target.lineTo(b[0] - size * Math.cos(angle + 0.45), b[1] - size * Math.sin(angle + 0.45));
+  target.closePath();
+  target.fill();
+}
+
+export function drawObject(target, o) {
+  target.save();
+  target.strokeStyle = o.color;
+  target.fillStyle = o.color;
+  target.lineWidth = o.w;
+  target.lineCap = "round";
+  target.lineJoin = "round";
+  if (o.type === "pen" || o.type === "area") {
+    if (o.points.length === 1) {
+      target.beginPath();
+      target.arc(o.points[0][0], o.points[0][1], o.w / 2, 0, Math.PI * 2);
+      target.fill();
+    } else {
+      target.beginPath();
+      o.points.forEach(([x, y], k) => (k ? target.lineTo(x, y) : target.moveTo(x, y)));
+      if (o.type === "area") {
+        target.closePath();
+        target.globalAlpha = 0.3;
+        target.fill();
+        target.globalAlpha = 1;
+      }
+      target.stroke();
+    }
+  } else if (o.type === "line" || o.type === "arrow") {
+    const size = o.head || o.w * 4;
+    const [a, b] = [o.a, o.b];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const end = o.type === "arrow" && length > size ? [b[0] - (b[0] - a[0]) / length * size * 0.6, b[1] - (b[1] - a[1]) / length * size * 0.6] : b;
+    target.beginPath();
+    target.moveTo(a[0], a[1]);
+    target.lineTo(end[0], end[1]);
+    target.stroke();
+    if (o.type === "arrow") drawArrowHead(target, a, b, size);
+  } else if (o.type === "stamp") {
+    target.translate(o.x, o.y);
+    const stamp = STAMPS[o.symbol] || STAMPS.pin;
+    target.shadowColor = "rgba(255,255,255,.95)";
+    target.shadowBlur = 4;
+    stamp.draw(target, o.r, o.color, o.label);
+  } else if (o.type === "text") {
+    target.font = `600 ${o.size}px system-ui, sans-serif`;
+    target.textAlign = "center";
+    target.textBaseline = "middle";
+    target.lineWidth = o.size * 0.28;
+    target.strokeStyle = "rgba(255,255,255,.92)";
+    target.strokeText(o.text, o.x, o.y);
+    target.fillText(o.text, o.x, o.y);
+  }
+  target.restore();
+}
+
+function paintObjects(target, objects, f, ratio, draft) {
+  target.save();
+  target.setTransform(ratio * f.s, 0, 0, ratio * f.s, ratio * f.tx, ratio * f.ty);
+  objects.forEach((o) => drawObject(target, o));
+  if (draft) drawObject(target, draft);
+  target.restore();
+}
+
+function paintAnswers(target, base, f, ratio) {
+  target.save();
+  target.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const fontScale = clamp(Math.sqrt(f.s * base.W / 700), 0.85, 1.5);
+  base.answers.forEach(({ name, x: mx, y: my, type }) => {
+    const x = mx * f.s + f.tx;
+    const y = my * f.s + f.ty;
+    if (x < -40 || y < -20 || x > f.w + 40 || y > f.h + 20) return;
+    const size = 11 * fontScale;
+    let labelY = y;
+    let align = "center";
+    let labelX = x;
+    target.save();
+    target.translate(x, y);
+    if (type === "p" || type === "v") {
+      STAMPS[type === "p" ? "peak" : "volcano"].draw(target, 6 * fontScale, "#6b3a12");
+      labelX = x + 7 * fontScale;
+      labelY = y - 2;
+      align = "left";
+    } else if (type === "c" || type === "k") {
+      STAMPS[type === "k" ? "capital" : "city"].draw(target, 6 * fontScale, "#b3261e");
+      labelX = x + 8 * fontScale;
+      align = "left";
+    } else if (type === "x") {
+      circle(target, 0, 0, 3.2 * fontScale, "#b3261e", "#fff", 1.2);
+      labelX = x + 6 * fontScale;
+      align = "left";
+    }
+    target.restore();
+    const water = type === "w" || type === "i" || type === "l";
+    target.font = `${water || type === "r" ? "italic " : ""}600 ${type === "w" ? size * 1.05 : size}px system-ui, sans-serif`;
+    target.textAlign = align;
+    target.textBaseline = "middle";
+    target.lineWidth = 3;
+    target.strokeStyle = "rgba(255,255,255,.9)";
+    target.fillStyle = water ? "#1a5f99" : type === "r" ? "#7a4a1d" : "#5a1612";
+    target.strokeText(name, labelX, labelY);
+    target.fillText(name, labelX, labelY);
+  });
+  target.restore();
+}
+
+export function stampIconUrl(symbol, color, size = 30) {
+  const icon = document.createElement("canvas");
+  const ratio = Math.min(window.devicePixelRatio || 1, 3);
+  icon.width = icon.height = size * ratio;
+  const ictx = icon.getContext("2d");
+  ictx.setTransform(ratio, 0, 0, ratio, size / 2 * ratio, size / 2 * ratio);
+  STAMPS[symbol].draw(ictx, size * 0.36, color, "1");
+  return icon.toDataURL();
+}
+
+// Повне зображення карти (без масштабу) для збереження/здачі.
+export function renderMapImage(data, key, objects, { width = 2000, header = "", footer = "", layers = {}, answers = false } = {}) {
+  const base = buildBase(data, key);
+  const headerH = header ? Math.round(width * 0.045) : 0;
+  const mapH = Math.round(width / (base.W / base.H));
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = mapH + headerH;
+  const octx = out.getContext("2d");
+  octx.fillStyle = "#fff";
+  octx.fillRect(0, 0, out.width, out.height);
+  if (header) {
+    octx.fillStyle = "#24332a";
+    octx.font = `700 ${Math.round(headerH * 0.42)}px system-ui, sans-serif`;
+    octx.textBaseline = "middle";
+    octx.fillText(header, 20, headerH / 2);
+    if (footer) {
+      octx.font = `${Math.round(headerH * 0.32)}px system-ui, sans-serif`;
+      octx.textAlign = "right";
+      octx.fillText(footer, width - 20, headerH / 2);
+      octx.textAlign = "left";
+    }
+  }
+  const f = frameFor(base, width, mapH, { zoom: 1, cx: base.W / 2, cy: base.H / 2 });
+  const mapCanvas = document.createElement("canvas");
+  mapCanvas.width = width;
+  mapCanvas.height = mapH;
+  const mctx = mapCanvas.getContext("2d");
+  const shown = { grid: true, water: true, borders: true, ...layers };
+  paintBase(mctx, base, f, 1, shown);
+  paintObjects(mctx, objects, f, 1, null);
+  if (answers) paintAnswers(mctx, base, f, 1);
+  octx.drawImage(mapCanvas, 0, headerH);
+  return out;
+}
+
+// --------------------------------------------------------------- Редактор
+export class OutlineEditor {
+  constructor(canvas, stage, { data, mapKey, objects = [], readOnly = false, onChange = () => {}, onTextRequest = () => {}, fullscreen = () => false }) {
+    this.canvas = canvas;
+    this.stage = stage;
+    this.ctx = canvas.getContext("2d");
+    this.baseCanvas = document.createElement("canvas");
+    this.data = data;
+    this.readOnly = readOnly;
+    this.onChange = onChange;
+    this.onTextRequest = onTextRequest;
+    this.isFullscreen = fullscreen;
+    this.objects = JSON.parse(JSON.stringify(objects || []));
+    this.undoStack = [];
+    this.redoStack = [];
+    this.tool = readOnly ? "pan" : "pen";
+    this.color = COLORS[0][0];
+    this.size = 4;
+    this.stamp = "city";
+    this.layers = { grid: true, water: true, borders: true, answers: false };
+    this.css = { w: 0, h: 0, dpr: 1 };
+    this.draft = null;
+    this.baseDirty = true;
+    this.pointers = new Map();
+    this.gesture = null;
+    this.raf = 0;
+    this.setMap(mapKey, this.objects);
+    this.bind();
+  }
+
+  // ------------------------------------------------------------- Стан
+  setMap(key, objects = []) {
+    this.key = MAPS[key] ? key : "world";
+    this.base = buildBase(this.data, this.key);
+    this.objects = JSON.parse(JSON.stringify(objects || []));
+    this.undoStack = [];
+    this.redoStack = [];
+    this.view = { zoom: 1, cx: this.base.W / 2, cy: this.base.H / 2 };
+    this.css.w = 0;
+    this.resize();
+    this.schedule(true);
+    this.emit(false);
+  }
+
+  setObjects(objects) {
+    this.objects = JSON.parse(JSON.stringify(objects || []));
+    this.undoStack = [];
+    this.redoStack = [];
+    this.schedule();
+    this.emit(false);
+  }
+
+  getObjects() {
+    return JSON.parse(JSON.stringify(this.objects));
+  }
+
+  setLayers(layers) {
+    this.layers = { ...this.layers, ...layers };
+    this.schedule(true);
+  }
+
+  setReadOnly(value) {
+    this.readOnly = value;
+    if (value) this.tool = "pan";
+    this.canvas.dataset.tool = this.tool;
+  }
+
+  setTool(tool) {
+    this.tool = this.readOnly ? "pan" : tool;
+    this.canvas.dataset.tool = this.tool;
+  }
+
+  emit(changed = true) {
+    this.onChange({ changed, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0, count: this.objects.length });
+  }
+
+  checkpoint() {
+    this.undoStack.push(JSON.stringify(this.objects));
+    if (this.undoStack.length > 80) this.undoStack.shift();
+    this.redoStack = [];
+  }
+
+  commit(object) {
+    this.checkpoint();
+    this.objects.push(object);
+    this.schedule();
+    this.emit();
+  }
+
+  restore(from, to) {
+    if (!from.length) return;
+    to.push(JSON.stringify(this.objects));
+    this.objects = JSON.parse(from.pop());
+    this.schedule();
+    this.emit();
+  }
+
+  undo() { this.restore(this.undoStack, this.redoStack); }
+  redo() { this.restore(this.redoStack, this.undoStack); }
+
+  clear() {
+    if (!this.objects.length) return;
+    this.checkpoint();
+    this.objects = [];
+    this.schedule();
+    this.emit();
+  }
+
+  // ------------------------------------------------------------- Вид
+  frame() { return frameFor(this.base, this.css.w, this.css.h, this.view); }
+
+  clampView() {
+    const v = this.view;
+    v.zoom = clamp(v.zoom, 1, 12);
+    const halfW = this.base.W / 2 / v.zoom;
+    const halfH = this.base.H / 2 / v.zoom;
+    v.cx = clamp(v.cx, halfW, this.base.W - halfW);
+    v.cy = clamp(v.cy, halfH, this.base.H - halfH);
+  }
+
+  toMap(sx, sy) {
+    const f = this.frame();
+    return [(sx - f.tx) / f.s, (sy - f.ty) / f.s];
+  }
+
+  zoomAt(sx, sy, factor) {
+    const anchor = this.toMap(sx, sy);
+    this.view.zoom = clamp(this.view.zoom * factor, 1, 12);
+    const s = this.css.w / this.base.W * this.view.zoom;
+    this.view.cx = anchor[0] - (sx - this.css.w / 2) / s;
+    this.view.cy = anchor[1] - (sy - this.css.h / 2) / s;
+    this.clampView();
+    this.schedule(true);
+  }
+
+  zoom(mode) {
+    if (mode === "reset") {
+      this.view = { zoom: 1, cx: this.base.W / 2, cy: this.base.H / 2 };
+      this.schedule(true);
+    } else this.zoomAt(this.css.w / 2, this.css.h / 2, mode === "in" ? 1.5 : 1 / 1.5);
+  }
+
+  render() {
+    this.raf = 0;
+    if (!this.base || !this.css.w) return;
+    const { dpr } = this.css;
+    const f = this.frame();
+    if (this.baseDirty) {
+      paintBase(this.baseCanvas.getContext("2d"), this.base, f, dpr, this.layers);
+      this.baseDirty = false;
+    }
+    const ctx = this.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.drawImage(this.baseCanvas, 0, 0);
+    paintObjects(ctx, this.objects, f, dpr, this.draft);
+    if (this.layers.answers) paintAnswers(ctx, this.base, f, dpr);
+  }
+
+  schedule(baseToo = false) {
+    if (baseToo) this.baseDirty = true;
+    if (!this.raf) this.raf = requestAnimationFrame(() => this.render());
+  }
+
+  resize() {
+    if (!this.base) return;
+    const aspect = this.base.W / this.base.H;
+    const available = this.stage.clientWidth;
+    if (!available) return;
+    let w = available;
+    if (this.isFullscreen()) {
+      const maxH = Math.max(200, window.innerHeight - this.stage.getBoundingClientRect().top - 12);
+      w = Math.min(available, maxH * aspect);
+    } else if (window.innerWidth > 700) {
+      w = Math.min(available, Math.max(320, window.innerHeight * 0.8) * aspect);
+    }
+    w = Math.floor(w);
+    const h = Math.round(w / aspect);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    if (w === this.css.w && h === this.css.h && dpr === this.css.dpr) return;
+    this.css = { w, h, dpr };
+    this.canvas.width = this.baseCanvas.width = Math.round(w * dpr);
+    this.canvas.height = this.baseCanvas.height = Math.round(h * dpr);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
+    this.schedule(true);
+  }
+
+  // ---------------------------------------------------------- Інструменти
+  hits(o, p, tolerance) {
+    const seg = (q, a, b) => {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const length = dx * dx + dy * dy;
+      const t = length ? clamp(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / length, 0, 1) : 0;
+      return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy);
+    };
+    if (o.type === "pen" || o.type === "area") {
+      if (o.points.length === 1) return Math.hypot(p[0] - o.points[0][0], p[1] - o.points[0][1]) < tolerance + o.w;
+      for (let k = 1; k < o.points.length; k += 1) if (seg(p, o.points[k - 1], o.points[k]) < tolerance + o.w / 2) return true;
+      return false;
+    }
+    if (o.type === "line" || o.type === "arrow") return seg(p, o.a, o.b) < tolerance + o.w / 2;
+    if (o.type === "stamp") return Math.hypot(p[0] - o.x, p[1] - o.y) < tolerance + o.r;
+    if (o.type === "text") {
+      this.ctx.font = `600 ${o.size}px system-ui, sans-serif`;
+      const half = this.ctx.measureText(o.text).width / 2;
+      return Math.abs(p[0] - o.x) < half + tolerance && Math.abs(p[1] - o.y) < o.size / 2 + tolerance;
+    }
+    return false;
+  }
+
+  eraseAt(p) {
+    const tolerance = 10 / this.frame().s;
+    for (let k = this.objects.length - 1; k >= 0; k -= 1) {
+      if (this.hits(this.objects[k], p, tolerance)) {
+        if (!this.gesture.changed) {
+          this.checkpoint();
+          this.gesture.changed = true;
+        }
+        this.objects.splice(k, 1);
+        this.schedule();
+        return;
+      }
+    }
+  }
+
+  startTool(sx, sy) {
+    const p = this.toMap(sx, sy);
+    const s = this.frame().s;
+    const w = this.size / s;
+    const color = this.color;
+    switch (this.tool) {
+      case "pen":
+      case "area":
+        this.draft = { type: this.tool, color, w, points: [p] };
+        return { type: "draw" };
+      case "line":
+      case "arrow":
+        this.draft = { type: this.tool, color, w, a: p, b: p, head: (this.size * 2.5 + 8) / s };
+        return { type: "draw" };
+      case "stamp": {
+        const number = String(this.objects.filter((o) => o.type === "stamp" && o.symbol === "num").length + 1);
+        this.draft = { type: "stamp", symbol: this.stamp, color, x: p[0], y: p[1], r: (10 + this.size) / s, label: this.stamp === "num" ? number : undefined };
+        return { type: "draw" };
+      }
+      case "text":
+        return { type: "text" };
+      case "eraser": {
+        this.gesture = { type: "erase", changed: false };
+        this.eraseAt(p);
+        return this.gesture;
+      }
+      default:
+        return { type: "pan", start: [sx, sy], view: { ...this.view } };
+    }
+  }
+
+  moveTool(sx, sy) {
+    const p = this.toMap(sx, sy);
+    const d = this.draft;
+    const g = this.gesture;
+    if (g.type === "erase") this.eraseAt(p);
+    else if (g.type === "pan") {
+      const s = this.frame().s;
+      this.view.cx = g.view.cx - (sx - g.start[0]) / s;
+      this.view.cy = g.view.cy - (sy - g.start[1]) / s;
+      this.clampView();
+      this.schedule(true);
+    } else if (d) {
+      if (d.type === "pen" || d.type === "area") {
+        const last = d.points[d.points.length - 1];
+        if (Math.hypot(p[0] - last[0], p[1] - last[1]) * this.frame().s > 1.5) d.points.push(p);
+      } else if (d.type === "line" || d.type === "arrow") d.b = p;
+      else if (d.type === "stamp") {
+        d.x = p[0];
+        d.y = p[1];
+      }
+      this.schedule();
+    }
+  }
+
+  finishTool(sx, sy) {
+    const g = this.gesture;
+    if (g.type === "draw" && this.draft) {
+      const d = this.draft;
+      this.draft = null;
+      const tooShort = (d.type === "line" || d.type === "arrow") && Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) * this.frame().s < 4;
+      if (d.type === "area" && d.points.length < 3) d.type = "pen";
+      if (!tooShort) this.commit(d);
+      else this.schedule();
+    } else if (g.type === "erase" && g.changed) this.emit();
+    else if (g.type === "text") {
+      const anchor = this.toMap(sx, sy);
+      const s = this.frame().s;
+      this.onTextRequest({ x: sx, y: sy, w: this.css.w, h: this.css.h }, (text) => {
+        const size = { 2: 12, 4: 15, 8: 20 }[this.size] || 15;
+        this.commit({ type: "text", text: text.slice(0, 80), color: this.color, x: anchor[0], y: anchor[1], size: size / s });
+      });
+    }
+  }
+
+  localPoint(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    return [event.clientX - rect.left, event.clientY - rect.top];
+  }
+
+  bind() {
+    const c = this.canvas;
+    this.handlers = {
+      down: (event) => {
+        if (event.pointerType === "mouse" && event.button !== 0 && event.button !== 1) return;
+        c.setPointerCapture(event.pointerId);
+        const point = this.localPoint(event);
+        this.pointers.set(event.pointerId, point);
+        if (this.pointers.size === 2) {
+          this.draft = null;
+          const [a, b] = [...this.pointers.values()];
+          this.gesture = { type: "pinch", distance: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], view: { ...this.view } };
+          this.schedule();
+          return;
+        }
+        if (this.pointers.size > 2) return;
+        if (event.button === 1 || this.readOnly) this.gesture = { type: "pan", start: point, view: { ...this.view } };
+        else this.gesture = this.startTool(point[0], point[1]);
+        this.schedule();
+      },
+      move: (event) => {
+        if (!this.pointers.has(event.pointerId) || !this.gesture) return;
+        const point = this.localPoint(event);
+        this.pointers.set(event.pointerId, point);
+        const g = this.gesture;
+        if (g.type === "pinch") {
+          if (this.pointers.size < 2) return;
+          const [a, b] = [...this.pointers.values()];
+          const distance = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          const startFrame = frameFor(this.base, this.css.w, this.css.h, g.view);
+          const anchor = [(g.mid[0] - startFrame.tx) / startFrame.s, (g.mid[1] - startFrame.ty) / startFrame.s];
+          this.view.zoom = clamp(g.view.zoom * distance / g.distance, 1, 12);
+          const s = this.css.w / this.base.W * this.view.zoom;
+          this.view.cx = anchor[0] - (mid[0] - this.css.w / 2) / s;
+          this.view.cy = anchor[1] - (mid[1] - this.css.h / 2) / s;
+          this.clampView();
+          this.schedule(true);
+          return;
+        }
+        if (g.type !== "idle") this.moveTool(point[0], point[1]);
+      },
+      up: (event) => {
+        if (!this.pointers.has(event.pointerId)) return;
+        const point = this.pointers.get(event.pointerId);
+        this.pointers.delete(event.pointerId);
+        const g = this.gesture;
+        if (!g) return;
+        if (g.type === "pinch") {
+          this.gesture = this.pointers.size ? { type: "idle" } : null;
+          return;
+        }
+        if (event.type === "pointercancel") {
+          this.draft = null;
+          this.schedule();
+        } else if (g.type !== "idle") this.finishTool(point[0], point[1]);
+        if (!this.pointers.size) this.gesture = null;
+      },
+      wheel: (event) => {
+        event.preventDefault();
+        const [sx, sy] = this.localPoint(event);
+        this.zoomAt(sx, sy, Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0018)));
+      },
+      menu: (event) => event.preventDefault(),
+      resize: () => this.resize()
+    };
+    c.addEventListener("pointerdown", this.handlers.down);
+    c.addEventListener("pointermove", this.handlers.move);
+    c.addEventListener("pointerup", this.handlers.up);
+    c.addEventListener("pointercancel", this.handlers.up);
+    c.addEventListener("wheel", this.handlers.wheel, { passive: false });
+    c.addEventListener("contextmenu", this.handlers.menu);
+    window.addEventListener("resize", this.handlers.resize);
+    if ("ResizeObserver" in window) {
+      this.observer = new ResizeObserver(this.handlers.resize);
+      this.observer.observe(this.stage);
+    }
+    this.canvas.dataset.tool = this.tool;
+  }
+
+  destroy() {
+    const c = this.canvas;
+    c.removeEventListener("pointerdown", this.handlers.down);
+    c.removeEventListener("pointermove", this.handlers.move);
+    c.removeEventListener("pointerup", this.handlers.up);
+    c.removeEventListener("pointercancel", this.handlers.up);
+    c.removeEventListener("wheel", this.handlers.wheel);
+    c.removeEventListener("contextmenu", this.handlers.menu);
+    window.removeEventListener("resize", this.handlers.resize);
+    this.observer?.disconnect();
+    if (this.raf) cancelAnimationFrame(this.raf);
+  }
+}

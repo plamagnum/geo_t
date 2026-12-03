@@ -1,0 +1,67 @@
+import { createRouter, createWebHistory } from "vue-router";
+import { auth, loadMe } from "./store.js";
+
+const routes = [
+  { path: "/", redirect: () => (auth.user?.role === "admin" ? "/admin" : "/student") },
+  { path: "/login", component: () => import("./views/Login.vue"), meta: { guest: true, title: "Вхід" } },
+  { path: "/register", component: () => import("./views/Register.vue"), meta: { guest: true, title: "Реєстрація" } },
+  { path: "/practice", component: () => import("./views/student/Practice.vue"), meta: { public: true, title: "Контурні карти — тренування" } },
+  {
+    path: "/student",
+    component: () => import("./views/student/Layout.vue"),
+    meta: { role: "student" },
+    children: [
+      { path: "", component: () => import("./views/student/Dashboard.vue"), meta: { title: "Мої завдання" } },
+      { path: "test/:id", component: () => import("./views/student/TakeTest.vue"), meta: { title: "Тест" } },
+      { path: "map/:id", component: () => import("./views/student/MapTask.vue"), meta: { title: "Контурна карта" } },
+      { path: "results", component: () => import("./views/student/Results.vue"), meta: { title: "Мої оцінки" } },
+      { path: "profile", component: () => import("./views/Profile.vue"), meta: { title: "Профіль" } }
+    ]
+  },
+  {
+    path: "/admin",
+    component: () => import("./views/admin/Layout.vue"),
+    meta: { role: "admin" },
+    children: [
+      { path: "", component: () => import("./views/admin/Overview.vue"), meta: { title: "Огляд" } },
+      { path: "results", component: () => import("./views/admin/Results.vue"), meta: { title: "Результати" } },
+      { path: "results/:id", component: () => import("./views/admin/Review.vue"), meta: { title: "Перевірка роботи" } },
+      { path: "assignments", component: () => import("./views/admin/Assignments.vue"), meta: { title: "Видані завдання" } },
+      { path: "questions", component: () => import("./views/admin/Questions.vue"), meta: { title: "Запитання" } },
+      { path: "import", component: () => import("./views/admin/Import.vue"), meta: { title: "Імпорт JSON" } },
+      { path: "tests", component: () => import("./views/admin/Tests.vue"), meta: { title: "Тести" } },
+      { path: "tests/:id", component: () => import("./views/admin/TestEdit.vue"), meta: { title: "Редагування тесту" } },
+      { path: "maps", component: () => import("./views/admin/MapWorks.vue"), meta: { title: "Контурні карти" } },
+      { path: "topics", component: () => import("./views/admin/Topics.vue"), meta: { title: "Теми" } },
+      { path: "students", component: () => import("./views/admin/Students.vue"), meta: { title: "Учні" } },
+      { path: "parser", component: () => import("./views/admin/Parser.vue"), meta: { title: "Парсер запитань" } },
+      { path: "parser/:id", component: () => import("./views/admin/ParserJob.vue"), meta: { title: "Результати парсингу" } },
+      { path: "profile", component: () => import("./views/Profile.vue"), meta: { title: "Профіль" } }
+    ]
+  },
+  { path: "/:pathMatch(.*)*", component: () => import("./views/NotFound.vue"), meta: { public: true, title: "Не знайдено" } }
+];
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior: (to, from, saved) => saved || { top: 0 }
+});
+
+router.beforeEach(async (to) => {
+  if (!auth.ready) await loadMe();
+  const role = to.matched.find((r) => r.meta.role)?.meta.role;
+  if (to.meta.guest && auth.user) return "/";
+  if (role && !auth.user) return { path: "/login", query: { next: to.fullPath } };
+  if (role && auth.user.role !== role) return "/";
+  return true;
+});
+
+router.afterEach((to) => {
+  document.title = `${to.meta.title ? `${to.meta.title} · ` : ""}Географія`;
+});
+
+window.addEventListener("auth:expired", () => {
+  auth.user = null;
+  if (router.currentRoute.value.matched.some((r) => r.meta.role)) router.push({ path: "/login", query: { next: router.currentRoute.value.fullPath } });
+});

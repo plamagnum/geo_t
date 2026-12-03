@@ -1,0 +1,67 @@
+<script setup>
+import { ref, watch, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { api } from "../../api.js";
+import { auth, logout } from "../../store.js";
+import Icon from "../../components/Icon.vue";
+
+const route = useRoute();
+const router = useRouter();
+const open = ref(false);
+const toCheck = ref(0);
+
+async function refreshCount() {
+  try { toCheck.value = (await api.get("/api/admin/submissions", { status: "submitted", limit: 1 })).total; } catch { /* ігноруємо */ }
+}
+onMounted(refreshCount);
+watch(() => route.fullPath, () => {
+  open.value = false;
+  refreshCount();
+});
+
+const LINKS = [
+  { group: "Робота з класом" },
+  { to: "/admin", icon: "home", label: "Огляд", exact: true },
+  { to: "/admin/results", icon: "chart", label: "Результати", badge: true },
+  { to: "/admin/assignments", icon: "send", label: "Видані завдання" },
+  { to: "/admin/students", icon: "users", label: "Учні" },
+  { group: "Матеріали" },
+  { to: "/admin/questions", icon: "quiz", label: "Запитання" },
+  { to: "/admin/tests", icon: "list", label: "Тести" },
+  { to: "/admin/maps", icon: "map", label: "Контурні карти" },
+  { to: "/admin/topics", icon: "folder", label: "Теми" },
+  { group: "Інструменти" },
+  { to: "/admin/import", icon: "code", label: "Імпорт JSON" },
+  { to: "/admin/parser", icon: "spider", label: "Парсер" }
+];
+
+async function exit() {
+  await logout();
+  router.replace("/login");
+}
+</script>
+
+<template>
+  <header class="topbar">
+    <button class="btn btn-light btn-sm btn-icon menu-toggle" type="button" aria-label="Меню" :aria-expanded="open" @click="open = !open"><Icon name="menu" /></button>
+    <RouterLink to="/admin" class="brand"><img src="/favicon.svg" alt=""><span>Географія · вчитель</span></RouterLink>
+    <span class="spacer" />
+    <div class="user">
+      <RouterLink to="/practice" class="btn btn-light btn-sm" title="Тренування з контурними картами"><Icon name="map" :size="16" /></RouterLink>
+      <RouterLink to="/admin/profile" class="btn btn-light btn-sm"><Icon name="user" :size="16" /><span class="name">{{ auth.user.name }}</span></RouterLink>
+      <button class="btn btn-light btn-sm btn-icon" type="button" title="Вийти" aria-label="Вийти" @click="exit"><Icon name="logout" :size="18" /></button>
+    </div>
+  </header>
+  <div class="admin">
+    <nav class="sidebar" :class="{ open }" aria-label="Адмін-панель">
+      <template v-for="(l, i) in LINKS" :key="i">
+        <div v-if="l.group" class="group">{{ l.group }}</div>
+        <RouterLink v-else :to="l.to" :class="{ 'router-link-active': l.exact ? route.path === l.to : route.path.startsWith(l.to) }" :exact-active-class="''" active-class="">
+          <Icon :name="l.icon" :size="18" /> {{ l.label }}
+          <span v-if="l.badge && toCheck" class="count" :title="`На перевірці: ${toCheck}`">{{ toCheck }}</span>
+        </RouterLink>
+      </template>
+    </nav>
+    <main class="admin-main"><RouterView /></main>
+  </div>
+</template>

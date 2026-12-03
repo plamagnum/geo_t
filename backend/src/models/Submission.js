@@ -1,0 +1,44 @@
+import mongoose from "mongoose";
+
+const itemSchema = new mongoose.Schema({
+  question: { type: mongoose.Schema.Types.ObjectId, ref: "Question" },
+  optionOrder: [Number],
+  selected: [Number],
+  correct: Boolean,
+  score: Number,
+  points: Number
+}, { _id: false });
+
+const submissionSchema = new mongoose.Schema({
+  assignment: { type: mongoose.Schema.Types.ObjectId, ref: "Assignment", required: true, index: true },
+  kind: { type: String, enum: ["test", "map"], required: true, index: true },
+  student: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  grade: { type: Number, index: true },
+  attempt: { type: Number, default: 1 },
+  // in_progress → submitted → checked; returned — повернено на доопрацювання.
+  status: { type: String, enum: ["in_progress", "submitted", "checked", "returned"], default: "in_progress", index: true },
+  startedAt: { type: Date, default: () => new Date() },
+  deadlineAt: { type: Date, default: null },
+  submittedAt: { type: Date, default: null, index: true },
+  late: { type: Boolean, default: false },
+  autoSubmitted: { type: Boolean, default: false },
+  // Тест
+  items: [itemSchema],
+  // Режим «таймер на кожне запитання»: поточне запитання і час його показу.
+  cursor: { type: Number, default: 0 },
+  cursorStartedAt: { type: Date, default: null },
+  score: { type: Number, default: null },
+  maxScore: { type: Number, default: null },
+  percent: { type: Number, default: null },
+  mark: { type: Number, default: null },
+  // Контурна карта
+  mapObjects: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  mapImage: { type: String, default: "" },
+  comment: { type: String, default: "", maxlength: 3000 },
+  checkedAt: { type: Date, default: null },
+  checkedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null }
+}, { timestamps: true });
+
+submissionSchema.index({ assignment: 1, student: 1, attempt: 1 }, { unique: true });
+
+export const Submission = mongoose.model("Submission", submissionSchema);

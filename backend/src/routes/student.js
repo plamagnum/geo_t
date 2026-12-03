@@ -1,0 +1,216 @@
+import { Router } from "express";
+import express from "express";
+import { z } from "zod";
+import { Assignment, Submission, Test, MapWork } from "../models/index.js";
+import { ah, parse, HttpError, notFound } from "../middleware/errors.js";
+import { assignmentFilterFor, isAssignmentVisible } from "../services/visibility.js";
+import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf } from "../services/attempts.js";
+import { saveDataUrlPng, removeUpload } from "../services/uploads.js";
+
+const router = Router();
+
+const summary = (sub) => sub && ({
+  id: sub._id,
+  status: sub.status,
+  attempt: sub.attempt,
+  startedAt: sub.startedAt,
+  submittedAt: sub.submittedAt,
+  late: sub.late,
+  mark: sub.mark,
+  percent: sub.percent,
+  comment: sub.comment,
+  checkedAt: sub.checkedAt
+});
+
+// Список завдань учня зі станом виконання.
+router.get("/assignments", ah(async (req, res) => {
+  const now = new Date();
+  const assignments = await Assignment.find(assignmentFilterFor(req.user, now))
+    .populate("test", "title description questions settings")
+    .populate("mapWork", "title baseMap instructions tasks maxScore")
+    .sort({ dueAt: 1, createdAt: -1 });
+  const subs = await Submission.find({ student: req.user._id, assignment: { $in: assignments.map((a) => a._id) } }).sort({ attempt: 1 });
+  const byAssignment = new Map();
+  subs.forEach((s) => {
+    const key = String(s.assignment);
+    if (!byAssignment.has(key)) byAssignment.set(key, []);
+    byAssignment.get(key).push(s);
+  });
+  res.json({
+    now,
+    assignments: assignments
+      .filter((a) => (a.kind === "test" ? a.test : a.mapWork))
+      .map((a) => {
+        const list = byAssignment.get(String(a._id)) || [];
+        const source = a.kind === "test" ? a.test : a.mapWork;
+        const hidden = a.kind === "test" && a.test.settings.showResults === "none";
+        return {
+          id: a._id,
+          kind: a.kind,
+          title: a.title || source.title,
+          note: a.note,
+          availableFrom: a.availableFrom,
+          dueAt: a.dueAt,
+          allowLate: a.allowLate,
+          test: a.kind === "test" ? {
+            title: a.test.title,
+            description: a.test.description,
+            questionCount: a.test.questions.length,
+            timer: timerOf(a.test),
+            maxAttempts: a.test.settings.maxAttempts
+          } : undefined,
+          mapWork: a.kind === "map" ? { title: a.mapWork.title, baseMap: a.mapWork.baseMap } : undefined,
+          attempts: list.map((s) => (hidden ? { ...summary(s), mark: null, percent: null } : summary(s)))
+        };
+      })
+  });
+}));
+
+async function loadVisibleAssignment(req) {
+  const assignment = await Assignment.findById(req.params.id);
+  if (!isAssignmentVisible(assignment, req.user)) throw notFound("Завдання");
+  return assignment;
+}
+
+async function loadOwnSubmission(req) {
+  const sub = await Submission.findOne({ _id: req.params.id, student: req.user._id });
+  if (!sub) throw notFound("Роботу");
+  return sub;
+}
+
+// ---------------------------------------------------------------- Тести
+router.post("/assignments/:id/start", ah(async (req, res) => {
+  const assignment = await loadVisibleAssignment(req);
+  if (assignment.kind !== "test") throw new HttpError(400, "Це не тест");
+  const sub = await startTestAttempt(assignment, req.user);
+  const test = await Test.findById(assignment.test);
+  res.json({ attempt: await attemptView(sub, test), title: assignment.title || test.title });
+}));
+
+async function testFor(sub) {
+  const assignment = await Assignment.findById(sub.assignment);
+  const test = assignment && await Test.findById(assignment.test);
+  if (!test) throw notFound("Тест");
+  return { assignment, test };
+}
+
+router.get("/attempts/:id", ah(async (req, res) => {
+  let sub = await loadOwnSubmission(req);
+  if (sub.kind !== "test") throw new HttpError(400, "Це не тест");
+  const { assignment, test } = await testFor(sub);
+  sub = await syncAttempt(sub, test);
+  res.json({ attempt: await attemptView(sub, test), title: assignment.title || test.title });
+}));
+
+const answersSchema = z.object({ answers: z.record(z.string(), z.array(z.number().int())) });
+
+router.put("/attempts/:id/answers", ah(async (req, res) => {
+  let sub = await loadOwnSubmission(req);
+  const { test } = await testFor(sub);
+  const { answers } = parse(answersSchema, req.body);
+  sub = await saveAnswers(sub, test, answers);
+  res.json({ ok: true, status: sub.status });
+}));
+
+router.post("/attempts/:id/next", ah(async (req, res) => {
+  let sub = await loadOwnSubmission(req);
+  const { test } = await testFor(sub);
+  if (timerOf(test).mode !== "perQuestion") throw new HttpError(400, "Цей тест не має таймера на запитання");
+  const { question, selected } = parse(z.object({ question: z.string(), selected: z.array(z.number().int()).default([]) }), req.body);
+  sub = await advanceAttempt(sub, test, question, selected);
+  res.json({ attempt: await attemptView(sub, test) });
+}));
+
+router.post("/attempts/:id/submit", ah(async (req, res) => {
+  let sub = await loadOwnSubmission(req);
+  const { test } = await testFor(sub);
+  if (sub.status === "in_progress") {
+    const body = answersSchema.partial().safeParse(req.body);
+    if (body.success && body.data.answers) sub = await saveAnswers(sub, test, body.data.answers);
+    sub = await finalizeAttempt(sub);
+  }
+  res.json({ attempt: await attemptView(sub, test) });
+}));
+
+// --------------------------------------------------------- Контурні карти
+async function mapContext(req) {
+  const assignment = await loadVisibleAssignment(req);
+  if (assignment.kind !== "map") throw new HttpError(400, "Це не контурна карта");
+  const mapWork = await MapWork.findById(assignment.mapWork);
+  if (!mapWork) throw notFound("Контурну карту");
+  return { assignment, mapWork };
+}
+
+const mapView = (assignment, mapWork, sub) => ({
+  assignment: { id: assignment._id, title: assignment.title || mapWork.title, note: assignment.note, dueAt: assignment.dueAt, allowLate: assignment.allowLate },
+  mapWork: { id: mapWork._id, title: mapWork.title, baseMap: mapWork.baseMap, instructions: mapWork.instructions, tasks: mapWork.tasks, maxScore: mapWork.maxScore },
+  submission: sub ? { ...summary(sub), objects: sub.mapObjects || [], image: sub.mapImage } : null
+});
+
+const latestMapSubmission = (assignment, student) => Submission.findOne({ assignment: assignment._id, student: student._id }).sort({ attempt: -1 });
+
+router.get("/assignments/:id/map", ah(async (req, res) => {
+  const { assignment, mapWork } = await mapContext(req);
+  res.json(mapView(assignment, mapWork, await latestMapSubmission(assignment, req.user)));
+}));
+
+const objectsSchema = z.array(z.record(z.string(), z.unknown())).max(3000);
+const bigJson = express.json({ limit: "8mb" });
+
+// Чернетка: зберігаємо позначки, поки учень працює.
+router.put("/assignments/:id/map", bigJson, ah(async (req, res) => {
+  const { assignment, mapWork } = await mapContext(req);
+  const { objects } = parse(z.object({ objects: objectsSchema }), req.body);
+  if (JSON.stringify(objects).length > 2_000_000) throw new HttpError(413, "Забагато позначок");
+  let sub = await latestMapSubmission(assignment, req.user);
+  if (sub && sub.status !== "in_progress" && sub.status !== "returned") throw new HttpError(409, "Роботу вже здано");
+  if (!sub) sub = new Submission({ assignment: assignment._id, kind: "map", student: req.user._id, grade: req.user.grade, attempt: 1 });
+  sub.mapObjects = objects;
+  sub.markModified("mapObjects");
+  await sub.save();
+  res.json(mapView(assignment, mapWork, sub));
+}));
+
+router.post("/assignments/:id/map/submit", bigJson, ah(async (req, res) => {
+  const { assignment, mapWork } = await mapContext(req);
+  const { objects, image } = parse(z.object({ objects: objectsSchema, image: z.string() }), req.body);
+  const now = new Date();
+  if (assignment.dueAt && assignment.dueAt < now && !assignment.allowLate) throw new HttpError(403, "Термін здачі минув");
+  let sub = await latestMapSubmission(assignment, req.user);
+  if (sub && sub.status !== "in_progress" && sub.status !== "returned") throw new HttpError(409, "Роботу вже здано");
+  if (!sub) sub = new Submission({ assignment: assignment._id, kind: "map", student: req.user._id, grade: req.user.grade, attempt: 1 });
+  const old = sub.mapImage;
+  sub.mapImage = await saveDataUrlPng(image);
+  await removeUpload(old);
+  sub.mapObjects = objects;
+  sub.markModified("mapObjects");
+  sub.status = "submitted";
+  sub.submittedAt = now;
+  sub.late = Boolean(assignment.dueAt && now > assignment.dueAt);
+  await sub.save();
+  res.json(mapView(assignment, mapWork, sub));
+}));
+
+// ------------------------------------------------------------ Мої результати
+router.get("/results", ah(async (req, res) => {
+  const subs = await Submission.find({ student: req.user._id, status: { $ne: "in_progress" } })
+    .populate({ path: "assignment", populate: [{ path: "test", select: "title settings.showResults" }, { path: "mapWork", select: "title" }] })
+    .sort({ submittedAt: -1 });
+  res.json({
+    results: subs.filter((s) => s.assignment).map((s) => {
+      const a = s.assignment;
+      const source = a.kind === "test" ? a.test : a.mapWork;
+      const hidden = a.kind === "test" && a.test?.settings?.showResults === "none";
+      return {
+        ...summary(s),
+        ...(hidden ? { mark: null, percent: null } : {}),
+        kind: s.kind,
+        assignment: a._id,
+        title: a.title || source?.title || "—",
+        dueAt: a.dueAt
+      };
+    })
+  });
+}));
+
+export default router;

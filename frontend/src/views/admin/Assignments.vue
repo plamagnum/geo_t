@@ -1,0 +1,163 @@
+<script setup>
+import { ref, reactive, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { api } from "../../api.js";
+import { notify, notifyError } from "../../store.js";
+import { GRADES } from "../../lookups.js";
+import { dateTime, toLocalInput } from "../../format.js";
+import { MAPS } from "../../outline/maps.js";
+import Modal from "../../components/Modal.vue";
+import TargetPicker from "./TargetPicker.vue";
+import Icon from "../../components/Icon.vue";
+
+const route = useRoute();
+const router = useRouter();
+const list = ref([]);
+const filters = reactive({ kind: "", grade: "" });
+const tests = ref([]);
+const mapWorks = ref([]);
+const editing = ref(null);
+const busy = ref(false);
+
+async function load() {
+  try { list.value = (await api.get("/api/admin/assignments", filters)).assignments; } catch (e) { notifyError(e); }
+}
+async function loadSources() {
+  const [t, m] = await Promise.all([api.get("/api/admin/tests"), api.get("/api/admin/mapworks")]);
+  tests.value = t.tests;
+  mapWorks.value = m.mapWorks;
+}
+
+onMounted(async () => {
+  await Promise.all([load(), loadSources().catch(notifyError)]);
+  if (route.query.new) {
+    edit(null, { test: route.query.test, mapWork: route.query.mapWork });
+    router.replace({ query: {} });
+  }
+});
+
+function edit(a, preset = {}) {
+  if (a) {
+    editing.value = {
+      _id: a._id, kind: a.kind, test: a.test?._id || null, mapWork: a.mapWork?._id || null, title: a.title, note: a.note,
+      targets: { grades: [...a.targets.grades], students: a.targets.students.map((s) => s._id) },
+      availableFrom: toLocalInput(a.availableFrom), dueAt: toLocalInput(a.dueAt), allowLate: a.allowLate, active: a.active
+    };
+  } else {
+    const week = new Date(Date.now() + 7 * 864e5);
+    week.setHours(23, 59, 0, 0);
+    editing.value = {
+      kind: preset.mapWork ? "map" : "test", test: preset.test || null, mapWork: preset.mapWork || null, title: "", note: "",
+      targets: { grades: [], students: [] }, availableFrom: "", dueAt: toLocalInput(week), allowLate: true, active: true
+    };
+    const source = preset.test ? tests.value.find((t) => t._id === preset.test) : mapWorks.value.find((m) => m._id === preset.mapWork);
+    if (source?.grade) editing.value.targets.grades = [source.grade];
+  }
+}
+
+async function save() {
+  busy.value = true;
+  try {
+    const { _id, ...e } = editing.value;
+    const body = {
+      ...e,
+      availableFrom: e.availableFrom ? new Date(e.availableFrom).toISOString() : null,
+      dueAt: e.dueAt ? new Date(e.dueAt).toISOString() : null
+    };
+    if (_id) await api.put(`/api/admin/assignments/${_id}`, body);
+    else await api.post("/api/admin/assignments", body);
+    notify(_id ? "Завдання оновлено" : "Завдання видано");
+    editing.value = null;
+    await load();
+  } catch (e) { notifyError(e); } finally { busy.value = false; }
+}
+
+async function remove(a) {
+  if (!window.confirm(`Видалити завдання «${titleOf(a)}»? Усі здані роботи за ним також буде видалено.`)) return;
+  try { await api.del(`/api/admin/assignments/${a._id}`); await load(); } catch (e) { notifyError(e); }
+}
+async function toggleActive(a) {
+  try {
+    await api.put(`/api/admin/assignments/${a._id}`, { ...a, test: a.test?._id || null, mapWork: a.mapWork?._id || null, targets: { grades: a.targets.grades, students: a.targets.students.map((s) => s._id) }, active: !a.active });
+    await load();
+  } catch (e) { notifyError(e); }
+}
+
+const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || "—";
+const done = (a) => (a.stats.submitted || 0) + (a.stats.checked || 0) + (a.stats.returned || 0);
+const targetLabel = (a) => [
+  ...a.targets.grades.map((g) => `${g} клас`),
+  ...(a.targets.students.length ? [`учні: ${a.targets.students.slice(0, 3).map((s) => s.name).join(", ")}${a.targets.students.length > 3 ? ` +${a.targets.students.length - 3}` : ""}`] : [])
+].join("; ");
+</script>
+
+<template>
+  <div class="row between">
+    <h1 class="mb0">Видані завдання</h1>
+    <button class="btn btn-primary" type="button" @click="edit()"><Icon name="send" :size="18" /> Видати завдання</button>
+  </div>
+  <div class="toolbar-filters mt">
+    <label class="field"><span>Тип</span><select v-model="filters.kind" @change="load"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option></select></label>
+    <label class="field"><span>Клас</span><select v-model="filters.grade" @change="load"><option value="">Усі</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select></label>
+  </div>
+  <div v-if="!list.length" class="card empty">Завдань ще не видано.</div>
+  <div v-else class="table-wrap">
+    <table class="table responsive">
+      <thead><tr><th>Завдання</th><th>Кому</th><th>Термін</th><th>Здали</th><th>Перевірити</th><th></th></tr></thead>
+      <tbody>
+        <tr v-for="a in list" :key="a._id" class="clickable" :style="{ opacity: a.active ? 1 : .55 }" @click="router.push(`/admin/results?assignment=${a._id}`)">
+          <td>
+            <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "test" ? "тест" : "карта" }}</span>
+            <b> {{ titleOf(a) }}</b>
+            <div v-if="a.kind === 'map'" class="muted small">{{ MAPS[a.mapWork?.baseMap]?.title }}</div>
+            <div v-if="!a.active" class="muted small">приховано від учнів</div>
+          </td>
+          <td data-label="Кому" class="small">{{ targetLabel(a) }}</td>
+          <td data-label="Термін" class="nowrap small">{{ a.dueAt ? dateTime(a.dueAt) : "без терміну" }}<div v-if="new Date(a.availableFrom) > new Date()" class="muted">з {{ dateTime(a.availableFrom) }}</div></td>
+          <td data-label="Здали"><b>{{ done(a) }}</b> / {{ a.audience }}<span v-if="a.stats.in_progress" class="muted small"> (виконують: {{ a.stats.in_progress }})</span></td>
+          <td data-label="Перевірити"><span v-if="a.stats.submitted" class="badge badge-wait">{{ a.stats.submitted }}</span><span v-else class="muted">—</span></td>
+          <td class="actions" @click.stop>
+            <button class="btn btn-sm btn-icon" type="button" :title="a.active ? 'Приховати від учнів' : 'Показати учням'" @click="toggleActive(a)"><Icon :name="a.active ? 'eye' : 'x'" :size="16" /></button>
+            <button class="btn btn-sm btn-icon" type="button" title="Редагувати" @click="edit(a)"><Icon name="edit" :size="16" /></button>
+            <button class="btn btn-sm btn-icon btn-danger" type="button" title="Видалити" @click="remove(a)"><Icon name="trash" :size="16" /></button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <Modal v-if="editing" :title="editing._id ? 'Редагування завдання' : 'Видати завдання'" wide @close="editing = null">
+    <form id="assignment-form" class="stack" @submit.prevent="save">
+      <div class="chips">
+        <button type="button" class="chip" :aria-pressed="editing.kind === 'test'" @click="editing.kind = 'test'"><Icon name="quiz" :size="16" /> Тест</button>
+        <button type="button" class="chip" :aria-pressed="editing.kind === 'map'" @click="editing.kind = 'map'"><Icon name="map" :size="16" /> Контурна карта</button>
+      </div>
+      <label v-if="editing.kind === 'test'" class="field"><span>Тест</span>
+        <select v-model="editing.test" required><option :value="null" disabled>Оберіть тест…</option><option v-for="t in tests" :key="t._id" :value="t._id">{{ t.title }}{{ t.grade ? ` (${t.grade} кл.)` : "" }} — {{ t.questionCount }} зап.</option></select>
+        <p v-if="!tests.length" class="hint">Спершу <RouterLink to="/admin/tests/new">створіть тест</RouterLink>.</p>
+      </label>
+      <label v-else class="field"><span>Контурна карта</span>
+        <select v-model="editing.mapWork" required><option :value="null" disabled>Оберіть практичну роботу…</option><option v-for="m in mapWorks" :key="m._id" :value="m._id">{{ m.title }} — {{ MAPS[m.baseMap]?.title }}</option></select>
+        <p v-if="!mapWorks.length" class="hint">Спершу <RouterLink to="/admin/maps">створіть практичну роботу</RouterLink>.</p>
+      </label>
+      <div class="grid grid-2">
+        <label class="field"><span>Назва для учнів (необов’язково)</span><input v-model="editing.title" type="text" maxlength="200" placeholder="за замовчуванням — назва тесту/карти"></label>
+        <label class="field"><span>Примітка</span><input v-model="editing.note" type="text" maxlength="2000" placeholder="Напр.: повторіть § 12"></label>
+      </div>
+      <div class="grid grid-2">
+        <label class="field"><span>Доступно з</span><input v-model="editing.availableFrom" type="datetime-local"><p class="hint">Порожньо — одразу.</p></label>
+        <label class="field"><span>Здати до</span><input v-model="editing.dueAt" type="datetime-local"><p class="hint">Порожньо — без терміну.</p></label>
+      </div>
+      <div class="row">
+        <label class="check"><input v-model="editing.allowLate" type="checkbox"> Приймати після терміну (з позначкою «запізн.»)</label>
+        <label class="check"><input v-model="editing.active" type="checkbox"> Показувати учням</label>
+      </div>
+      <h3 class="mb0">Кому видати</h3>
+      <TargetPicker v-model="editing.targets" />
+    </form>
+    <template #foot>
+      <button class="btn" type="button" @click="editing = null">Скасувати</button>
+      <button class="btn btn-primary" type="submit" form="assignment-form" :disabled="busy">{{ editing._id ? "Зберегти" : "Видати" }}</button>
+    </template>
+  </Modal>
+</template>

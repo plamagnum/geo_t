@@ -1,8 +1,70 @@
+# Географія: тести й контурні карти.
+# Запуск: cp .env.example .env  (змініть паролі)  →  docker compose up -d --build
 services:
-  topo-maps:
-    build: .
-    ports:
-      - "8080:80"
+  mongo:
+    image: mongo:7
     restart: unless-stopped
-    # volumes:
-    #   - ./src:/usr/share/nginx/html:ro
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_URI: mongodb://mongo:27017/geo_quiz
+      JWT_SECRET: ${JWT_SECRET:?задайте JWT_SECRET у файлі .env}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?задайте ADMIN_PASSWORD у файлі .env}
+      ADMIN_NAME: ${ADMIN_NAME:-Вчитель}
+      REGISTRATION_CODE: ${REGISTRATION_CODE:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TZ: ${TZ:-Europe/Kyiv}
+    volumes:
+      - uploads:/data/uploads
+
+  parser:
+    build: ./parser
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_URI: mongodb://mongo:27017/geo_quiz
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${APP_PORT:-8080}:80"
+
+  # Веб-інтерфейс до MongoDB (аналог phpMyAdmin). Лише з цього комп'ютера: http://localhost:8081
+  mongo-express:
+    image: mongo-express:1
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MONGO_EXPRESS_PORT:-8081}:8081"
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongo:27017/
+      ME_CONFIG_BASICAUTH: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USER:-admin}
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD:?задайте MONGO_EXPRESS_PASSWORD у файлі .env}
+
+volumes:
+  mongo-data:
+  uploads:

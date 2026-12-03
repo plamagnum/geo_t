@@ -1,0 +1,121 @@
+<script setup>
+import { ref, computed, onMounted } from "vue";
+import { useRouter } from "vue-router";
+import { api } from "../../api.js";
+import { auth, notifyError } from "../../store.js";
+import { dateTime, timerLabel, plural } from "../../format.js";
+import StatusBadge from "../../components/StatusBadge.vue";
+import MarkBadge from "../../components/MarkBadge.vue";
+import Icon from "../../components/Icon.vue";
+
+const router = useRouter();
+const items = ref([]);
+const loading = ref(true);
+const filter = ref("todo");
+const now = ref(new Date());
+const starting = ref("");
+
+onMounted(load);
+async function load() {
+  loading.value = true;
+  try {
+    const res = await api.get("/api/student/assignments");
+    items.value = res.assignments;
+    now.value = new Date(res.now);
+  } catch (e) {
+    notifyError(e);
+  } finally {
+    loading.value = false;
+  }
+}
+
+const last = (a) => a.attempts[a.attempts.length - 1];
+function state(a) {
+  const l = last(a);
+  if (!l) return "new";
+  if (l.status === "in_progress" || l.status === "returned") return "todo";
+  if (a.kind === "test" && a.attempts.length < a.test.maxAttempts) return "retry";
+  return "done";
+}
+const isOverdue = (a) => a.dueAt && new Date(a.dueAt) < now.value;
+const filtered = computed(() => items.value.filter((a) => (filter.value === "todo" ? state(a) !== "done" : state(a) === "done" || state(a) === "retry")));
+const counts = computed(() => ({
+  todo: items.value.filter((a) => state(a) !== "done").length,
+  done: items.value.filter((a) => state(a) === "done" || state(a) === "retry").length
+}));
+
+async function open(a) {
+  if (a.kind === "map") return router.push(`/student/map/${a.id}`);
+  const l = last(a);
+  if (l && l.status === "in_progress") return router.push(`/student/test/${l.id}`);
+  if (state(a) === "done") return router.push(`/student/test/${l.id}`);
+  const text = a.test.timer.mode !== "off" ? `Тест має обмеження часу: ${timerLabel(a.test.timer)}. Таймер почнеться одразу. Почати?` : "Почати тест?";
+  if (!window.confirm(text)) return;
+  starting.value = a.id;
+  try {
+    const { attempt } = await api.post(`/api/student/assignments/${a.id}/start`);
+    router.push(`/student/test/${attempt.id}`);
+  } catch (e) {
+    notifyError(e);
+    load();
+  } finally {
+    starting.value = "";
+  }
+}
+
+function action(a) {
+  const s = state(a);
+  const l = last(a);
+  if (a.kind === "map") {
+    if (!l) return "Почати";
+    if (l.status === "in_progress") return "Продовжити";
+    if (l.status === "returned") return "Доопрацювати";
+    return "Переглянути";
+  }
+  if (l?.status === "in_progress") return "Продовжити";
+  if (s === "new") return "Почати тест";
+  if (s === "retry") return "Пройти ще раз";
+  return "Результат";
+}
+</script>
+
+<template>
+  <div class="row between">
+    <h1 class="mb0">Привіт, {{ auth.user.name.split(" ").slice(-1)[0] }}!</h1>
+    <button class="btn btn-sm" type="button" @click="load"><Icon name="refresh" :size="16" /> Оновити</button>
+  </div>
+  <div class="chips" style="margin: 12px 0 16px">
+    <button type="button" class="chip" :aria-pressed="filter === 'todo'" @click="filter = 'todo'">До виконання ({{ counts.todo }})</button>
+    <button type="button" class="chip" :aria-pressed="filter === 'done'" @click="filter = 'done'">Виконані ({{ counts.done }})</button>
+  </div>
+
+  <div v-if="loading" class="empty">Завантаження…</div>
+  <div v-else-if="!filtered.length" class="card empty">
+    {{ filter === "todo" ? "Нових завдань немає. Можна потренуватися з контурними картами!" : "Ще немає виконаних завдань." }}
+    <div v-if="filter === 'todo'" class="mt"><RouterLink class="btn" to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink></div>
+  </div>
+  <div v-else class="task-list">
+    <article v-for="a in filtered" :key="a.id" class="task" :class="[`kind-${a.kind}`, { overdue: isOverdue(a) && state(a) !== 'done' }]">
+      <div class="row between">
+        <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "test" ? "Тест" : "Контурна карта" }}</span>
+        <StatusBadge v-if="last(a)" :status="last(a).status" :late="last(a).late" />
+      </div>
+      <h3>{{ a.title }}</h3>
+      <p v-if="a.note" class="muted small mb0">{{ a.note }}</p>
+      <div class="meta">
+        <span v-if="a.dueAt" :class="{ 'error-text': isOverdue(a) && state(a) !== 'done' }"><Icon name="clock" :size="14" /> до {{ dateTime(a.dueAt) }}</span>
+        <template v-if="a.kind === 'test'">
+          <span>{{ a.test.questionCount }} {{ plural(a.test.questionCount, "запитання", "запитання", "запитань") }}</span>
+          <span>{{ timerLabel(a.test.timer) }}</span>
+          <span v-if="a.test.maxAttempts > 1">спроб: {{ a.attempts.length }}/{{ a.test.maxAttempts }}</span>
+        </template>
+      </div>
+      <p v-if="last(a)?.comment" class="small mb0"><b>Коментар учителя:</b> {{ last(a).comment }}</p>
+      <div class="foot">
+        <MarkBadge v-if="last(a) && last(a).mark !== null" :mark="last(a).mark" />
+        <span class="spacer" />
+        <button class="btn" :class="{ 'btn-primary': state(a) !== 'done' }" type="button" :disabled="starting === a.id || (isOverdue(a) && !a.allowLate && state(a) === 'new')" @click="open(a)">{{ action(a) }}</button>
+      </div>
+    </article>
+  </div>
+</template>

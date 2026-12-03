@@ -1,0 +1,165 @@
+import { Router } from "express";
+import mongoose from "mongoose";
+import { z } from "zod";
+import { Submission, Question, Assignment, Test, MapWork, User } from "../../models/index.js";
+import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
+import { syncAttempt } from "../../services/attempts.js";
+import { removeUpload } from "../../services/uploads.js";
+import { pageParams } from "./common.js";
+
+const router = Router();
+
+// Завершуємо тести, у яких вийшов час, щоб у звітах були актуальні дані.
+async function finalizeExpired() {
+  const open = await Submission.find({ kind: "test", status: "in_progress" }).limit(300);
+  const tests = new Map();
+  for (const sub of open) {
+    const assignment = await Assignment.findById(sub.assignment).select("test");
+    if (!assignment) continue;
+    const key = String(assignment.test);
+    if (!tests.has(key)) tests.set(key, await Test.findById(assignment.test));
+    if (tests.get(key)) await syncAttempt(sub, tests.get(key));
+  }
+}
+
+// Агрегації не перетворюють рядки на ObjectId — робимо це самі.
+const toId = (value) => {
+  if (!mongoose.isValidObjectId(value)) throw new HttpError(400, "Некоректний ідентифікатор");
+  return new mongoose.Types.ObjectId(String(value));
+};
+
+function filterFrom(query) {
+  const filter = {};
+  if (query.grade) filter.grade = Number(query.grade);
+  if (query.student) filter.student = toId(query.student);
+  if (query.kind) filter.kind = query.kind;
+  if (query.assignment) filter.assignment = toId(query.assignment);
+  if (query.status) filter.status = { $in: String(query.status).split(",") };
+  else filter.status = { $ne: "in_progress" };
+  if (query.from || query.to) {
+    filter.submittedAt = {};
+    if (query.from) filter.submittedAt.$gte = new Date(query.from);
+    if (query.to) {
+      const to = new Date(query.to);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(query.to)) to.setHours(23, 59, 59, 999);
+      filter.submittedAt.$lte = to;
+    }
+  }
+  if (query.late === "true") filter.late = true;
+  return filter;
+}
+
+const row = (s) => ({
+  id: s._id,
+  kind: s.kind,
+  status: s.status,
+  attempt: s.attempt,
+  grade: s.grade,
+  student: s.student ? { id: s.student._id, name: s.student.name, login: s.student.login, grade: s.student.grade } : null,
+  assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title, dueAt: s.assignment.dueAt } : null,
+  startedAt: s.startedAt,
+  submittedAt: s.submittedAt,
+  late: s.late,
+  autoSubmitted: s.autoSubmitted,
+  score: s.score,
+  maxScore: s.maxScore,
+  percent: s.percent,
+  mark: s.mark,
+  comment: s.comment,
+  checkedAt: s.checkedAt,
+  mapImage: s.mapImage
+});
+
+const populateList = (query) => query
+  .populate("student", "name login grade")
+  .populate({ path: "assignment", select: "title dueAt test mapWork", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
+
+router.get("/", ah(async (req, res) => {
+  await finalizeExpired();
+  const filter = filterFrom(req.query);
+  const { limit, skip, page } = pageParams(req.query, 500);
+  const sort = req.query.sort === "student" ? { grade: 1, student: 1, submittedAt: -1 } : { submittedAt: -1, updatedAt: -1 };
+  const [subs, total, summary] = await Promise.all([
+    populateList(Submission.find(filter)).sort(sort).skip(skip).limit(limit),
+    Submission.countDocuments(filter),
+    Submission.aggregate([{ $match: filter }, { $group: { _id: null, avg: { $avg: "$mark" }, toCheck: { $sum: { $cond: [{ $eq: ["$status", "submitted"] }, 1, 0] } } } }])
+  ]);
+  res.json({ submissions: subs.map(row), total, page, limit, average: summary[0]?.avg ? Math.round(summary[0].avg * 10) / 10 : null, toCheck: summary[0]?.toCheck || 0 });
+}));
+
+// CSV для Excel (роздільник «;», BOM для кирилиці).
+router.get("/export.csv", ah(async (req, res) => {
+  const subs = await populateList(Submission.find(filterFrom(req.query))).sort({ grade: 1, submittedAt: -1 }).limit(10000);
+  const esc = (v) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const fmt = (d) => (d ? new Date(d).toLocaleString("uk-UA", { timeZone: process.env.TZ || "Europe/Kyiv" }) : "");
+  const statuses = { submitted: "на перевірці", checked: "перевірено", returned: "повернено", in_progress: "виконується" };
+  const lines = [["Учень", "Логін", "Клас", "Завдання", "Тип", "Спроба", "Статус", "Здано", "Із запізненням", "Бали", "Відсоток", "Оцінка", "Коментар"].join(";")];
+  subs.map(row).forEach((r) => lines.push([
+    r.student?.name, r.student?.login, r.grade, r.assignment?.title, r.kind === "test" ? "тест" : "контурна карта", r.attempt,
+    statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment
+  ].map(esc).join(";")));
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", "attachment; filename=\"results.csv\"");
+  res.send(`﻿${lines.join("\r\n")}`);
+}));
+
+router.get("/:id", ah(async (req, res) => {
+  const sub = await populateList(Submission.findById(req.params.id));
+  if (!sub) throw notFound("Роботу");
+  const result = row(sub);
+  if (sub.kind === "test") {
+    const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } }).lean();
+    const byId = new Map(questions.map((q) => [String(q._id), q]));
+    result.items = sub.items.map((item) => ({
+      question: byId.get(String(item.question)) || null,
+      optionOrder: item.optionOrder,
+      selected: item.selected,
+      correct: item.correct,
+      score: item.score,
+      points: item.points
+    }));
+  } else {
+    const assignment = await Assignment.findById(sub.assignment._id).select("mapWork");
+    result.mapWork = assignment && await MapWork.findById(assignment.mapWork).lean();
+    result.objects = sub.mapObjects || [];
+  }
+  res.json({ submission: result });
+}));
+
+// Перевірка: оцінка, коментар, статус (checked — зараховано, returned — на доопрацювання).
+router.patch("/:id", ah(async (req, res) => {
+  const data = parse(z.object({
+    mark: z.union([z.coerce.number().int().min(1).max(12), z.null()]).optional(),
+    comment: z.string().max(3000).optional(),
+    status: z.enum(["checked", "returned", "submitted"]).optional()
+  }), req.body);
+  const sub = await Submission.findById(req.params.id);
+  if (!sub) throw notFound("Роботу");
+  if (sub.status === "in_progress" && sub.kind === "test") throw new HttpError(409, "Учень ще виконує тест");
+  if (data.mark !== undefined) sub.mark = data.mark;
+  if (data.comment !== undefined) sub.comment = data.comment;
+  if (data.status) sub.status = data.status;
+  if (sub.status === "checked") {
+    sub.checkedAt = new Date();
+    sub.checkedBy = req.user._id;
+  }
+  await sub.save();
+  res.json({ submission: row(await populateList(Submission.findById(sub._id))) });
+}));
+
+// Видалення роботи — учень зможе пройти тест або здати карту заново.
+router.delete("/:id", ah(async (req, res) => {
+  const sub = await Submission.findByIdAndDelete(req.params.id);
+  if (!sub) throw notFound("Роботу");
+  await removeUpload(sub.mapImage);
+  res.json({ ok: true });
+}));
+
+router.get("/meta/students", ah(async (req, res) => {
+  res.json({ students: await User.find({ role: "student" }).select("name grade login").sort({ grade: 1, name: 1 }).lean() });
+}));
+
+export default router;

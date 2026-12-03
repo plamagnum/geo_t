@@ -1,0 +1,25 @@
+import { createApp } from "./app.js";
+import { connectDb } from "./db.js";
+import { config } from "./config.js";
+import { ensureAdmin } from "./seed.js";
+import { ensureUploadDirs } from "./services/uploads.js";
+
+if (!config.jwtSecret) {
+  console.error("JWT_SECRET не задано");
+  process.exit(1);
+}
+
+await ensureUploadDirs();
+for (let attempt = 1; ; attempt += 1) {
+  try {
+    await connectDb();
+    break;
+  } catch (error) {
+    if (attempt >= 10) throw error;
+    console.log(`MongoDB недоступна (${error.message}), повтор через 3 с…`);
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+await ensureAdmin();
+const app = createApp();
+app.listen(config.port, () => console.log(`API слухає порт ${config.port}`));

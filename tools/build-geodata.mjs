@@ -1,4 +1,4 @@
-// Генерує src/geo-data.js із даних Natural Earth (суспільне надбання).
+// Генерує frontend/public/geo-data.json із даних Natural Earth (суспільне надбання).
 // Використання: node tools/build-geodata.mjs <тека з geojson-файлами>
 // Потрібні файли (https://github.com/nvkelso/natural-earth-vector/tree/master/geojson):
 //   ne_50m_land, ne_50m_lakes, ne_50m_rivers_lake_centerlines, ne_50m_admin_0_boundary_lines_land,
@@ -179,9 +179,7 @@ const ukraine = {
   borders: pack(read("ne_10m_admin_0_boundary_lines_land").features, { tolerance: 0.012, clip: UA, filter: uaBorderFilter }).text
 };
 
-const body = `// Автоматично згенеровано tools/build-geodata.mjs. Дані: Natural Earth (суспільне надбання).
-// Координати: градуси × ${Q}, різницеве кодування; лінії розділено «;».
-window.GEO_DATA = ${JSON.stringify({ scale: Q, land: land.text, lakes: lakes.text, rivers: rivers.text, borders: borders.text, detail: { ukraine } })};
-`;
-writeFileSync(new URL("../src/geo-data.js", import.meta.url), body);
+// Дані: Natural Earth (суспільне надбання). Координати: градуси × scale, різницеве кодування; лінії розділено «;».
+const body = JSON.stringify({ scale: Q, land: land.text, lakes: lakes.text, rivers: rivers.text, borders: borders.text, detail: { ukraine } });
+writeFileSync(new URL("../frontend/public/geo-data.json", import.meta.url), body);
 console.log({ land: land.count, lakes: lakes.count, rivers: rivers.count, borders: borders.count, ukraine: Object.fromEntries(Object.entries(ukraine).map(([k, v]) => [k, String(v).length])), bytes: body.length });

@@ -1,0 +1,139 @@
+// Умовні знаки, кольори й товщини ліній для контурних карт.
+// ------------------------------------------------------------- Умовні знаки
+export const STAMPS = {
+  city: { name: "Місто", draw: (ctx, r, color) => { circle(ctx, 0, 0, r * 0.55, "#fff", color, r * 0.22); circle(ctx, 0, 0, r * 0.2, color); } },
+  capital: { name: "Столиця", draw: (ctx, r, color) => { circle(ctx, 0, 0, r * 0.7, "#fff", color, r * 0.18); star(ctx, r * 0.5, color); } },
+  peak: { name: "Вершина", draw: (ctx, r, color) => { triangle(ctx, r, color); } },
+  volcano: {
+    name: "Вулкан",
+    draw: (ctx, r) => {
+      triangle(ctx, r, "#5b3a1e");
+      ctx.strokeStyle = "#e0301e";
+      ctx.lineWidth = r * 0.16;
+      ctx.lineCap = "round";
+      [[-0.45, -1.3], [0, -1.45], [0.45, -1.3]].forEach(([dx, dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(dx * 0.4 * r, -0.62 * r);
+        ctx.lineTo(dx * r, dy * r);
+        ctx.stroke();
+      });
+    }
+  },
+  pin: {
+    name: "Позначка",
+    draw: (ctx, r, color) => {
+      ctx.beginPath();
+      ctx.moveTo(0, r * 0.95);
+      ctx.bezierCurveTo(-r * 0.9, -r * 0.1, -r * 0.7, -r * 1.25, 0, -r * 1.25);
+      ctx.bezierCurveTo(r * 0.7, -r * 1.25, r * 0.9, -r * 0.1, 0, r * 0.95);
+      ctx.fillStyle = color;
+      ctx.fill();
+      circle(ctx, 0, -r * 0.45, r * 0.3, "#fff");
+    }
+  },
+  num: { name: "Номер", draw: (ctx, r, color, label = "1") => {
+    circle(ctx, 0, 0, r * 0.8, color, "#fff", r * 0.12);
+    ctx.fillStyle = "#fff";
+    ctx.font = `700 ${r * (label.length > 1 ? 0.85 : 1.05)}px system-ui`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, 0, r * 0.05);
+  } },
+  coal: { name: "Кам’яне вугілля", draw: (ctx, r) => { ctx.fillStyle = "#111"; ctx.fillRect(-r * 0.55, -r * 0.55, r * 1.1, r * 1.1); } },
+  oil: {
+    name: "Нафта",
+    draw: (ctx, r) => {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.85);
+      ctx.bezierCurveTo(r * 0.25, -r * 0.4, r * 0.65, 0, r * 0.65, r * 0.25);
+      ctx.arc(0, r * 0.25, r * 0.65, 0, Math.PI);
+      ctx.bezierCurveTo(-r * 0.65, 0, -r * 0.25, -r * 0.4, 0, -r * 0.85);
+      ctx.fillStyle = "#111";
+      ctx.fill();
+    }
+  },
+  gas: {
+    name: "Природний газ",
+    draw: (ctx, r) => {
+      circle(ctx, 0, 0, r * 0.6, "#fff", "#1f5ea8", r * 0.2);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.6, -Math.PI / 2, Math.PI / 2);
+      ctx.fillStyle = "#1f5ea8";
+      ctx.fill();
+    }
+  },
+  ore: {
+    name: "Залізні руди",
+    draw: (ctx, r) => {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.75);
+      ctx.lineTo(r * 0.6, 0);
+      ctx.lineTo(0, r * 0.75);
+      ctx.lineTo(-r * 0.6, 0);
+      ctx.closePath();
+      ctx.fillStyle = "#b3261e";
+      ctx.fill();
+      ctx.strokeStyle = "#111";
+      ctx.lineWidth = r * 0.12;
+      ctx.stroke();
+    }
+  },
+  gold: { name: "Золото", draw: (ctx, r) => { circle(ctx, 0, 0, r * 0.62, "#f2c230", "#8a6a00", r * 0.14); } },
+  waterfall: {
+    name: "Водоспад",
+    draw: (ctx, r) => {
+      ctx.strokeStyle = "#1f6fb2";
+      ctx.lineWidth = r * 0.22;
+      ctx.lineCap = "round";
+      [-0.4, 0, 0.4].forEach((dx) => {
+        ctx.beginPath();
+        ctx.moveTo(dx * r, -r * 0.7);
+        ctx.lineTo(dx * r, r * 0.7);
+        ctx.stroke();
+      });
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.8, -r * 0.7);
+      ctx.lineTo(r * 0.8, -r * 0.7);
+      ctx.stroke();
+    }
+  }
+};
+export function circle(ctx, x, y, r, fill, stroke, width) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+}
+function star(ctx, r, color) {
+  ctx.beginPath();
+  for (let k = 0; k < 10; k += 1) {
+    const radius = k % 2 ? r * 0.42 : r;
+    const angle = -Math.PI / 2 + k * Math.PI / 5;
+    ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+function triangle(ctx, r, color) {
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.75);
+  ctx.lineTo(r * 0.75, r * 0.55);
+  ctx.lineTo(-r * 0.75, r * 0.55);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+export const COLORS = [
+  ["#d62828", "Червоний"], ["#1f5ea8", "Синій"], ["#2a9d8f", "Бірюзовий"], ["#2b9348", "Зелений"],
+  ["#e9a100", "Жовтий"], ["#8a5a2b", "Коричневий"], ["#7b2cbf", "Фіолетовий"], ["#111111", "Чорний"]
+];
+export const SIZES = [[2, "Тонка"], [4, "Середня"], [8, "Товста"]];
