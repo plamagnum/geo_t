@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount } from "vue";
+import { ref, reactive, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
@@ -21,10 +21,11 @@ const SELECTOR_FIELDS = [
   ["optionImage", "Зображення варіанта", "img"],
   ["correct", "Ознака правильного варіанта", ".correct, [data-correct=true]"],
   ["explanation", "Пояснення", ".explanation"],
-  ["nextPage", "Посилання «наступна сторінка»", "a.next"]
+  ["nextPage", "Посилання «наступна сторінка»", "a.next"],
+  ["multiple", "Ознака «кілька відповідей» у блоці", ".checkbox, input[type=checkbox]"]
 ];
 const form = reactive({
-  urls: "", html: "", baseUrl: "", preset: "generic", followPagination: false, maxPages: 5, topic: null, grade: null,
+  urls: "", html: "", baseUrl: "", preset: "naurok", followPagination: false, maxPages: 5, topic: null, grade: null,
   selectors: Object.fromEntries(SELECTOR_FIELDS.map(([k]) => [k, ""]))
 });
 const SAVED = "parserSelectors";
@@ -50,8 +51,8 @@ async function submit() {
   try {
     const body = {
       preset: form.preset,
-      selectors: form.selectors,
-      followPagination: form.followPagination,
+      selectors: form.preset === "generic" ? form.selectors : {},
+      followPagination: form.preset === "generic" && form.followPagination,
       maxPages: form.maxPages,
       topic: form.topic,
       grade: form.grade,
@@ -59,12 +60,17 @@ async function submit() {
       html: source.value === "html" ? form.html : "",
       baseUrl: source.value === "html" ? form.baseUrl : ""
     };
-    localStorage.setItem(SAVED, JSON.stringify(form.selectors));
+    if (form.preset === "generic") localStorage.setItem(SAVED, JSON.stringify(form.selectors));
     await api.post("/api/admin/parser/jobs", body);
     notify("Завдання додано в чергу парсера");
     await loadJobs();
   } catch (e) { notifyError(e); } finally { busy.value = false; }
 }
+
+// Посилання або HTML з «На Урок» — одразу обираємо відповідний шаблон.
+watch(() => [form.urls, form.html], ([urls, html]) => {
+  if (/naurok\.com\.ua/i.test(urls) || /tb-single-q/.test(html)) form.preset = "naurok";
+});
 
 async function remove(job) {
   if (!window.confirm("Видалити результати цього парсингу?")) return;
@@ -108,6 +114,11 @@ const STATUS = { queued: ["у черзі", "badge-progress"], running: ["вик�
       <label class="check"><input v-model="form.followPagination" type="checkbox"> Переходити на наступні сторінки</label>
       <label v-if="form.followPagination" class="field"><span>Максимум сторінок</span><input v-model.number="form.maxPages" type="number" min="1" max="50"></label>
     </div>
+    <div v-else-if="form.preset === 'naurok'" class="card">
+      <h3>«На Урок»</h3>
+      <p class="small">Вставте посилання на сторінку тесту (<code>naurok.com.ua/test/…</code>) або збережений HTML-код цієї сторінки (Ctrl+U у браузері → скопіювати все). Парсер забирає текст запитань, варіанти й зображення; градуси (<code>3000<sup>0</sup></code>) перетворюються на «°». Назва тесту підставляється автоматично.</p>
+      <p class="small mb0"><b>Правильних відповідей на цих сторінках немає.</b> Після парсингу відкрийте результат і клацніть правильний варіант у кожному запитанні: лічильник покаже, скільки ще лишилося. Імпортуються лише запитання з позначеною відповіддю.</p>
+    </div>
     <div v-else class="card">
       <h3>Автовизначення</h3>
       <p class="small">Шукає групи перемикачів (radio/checkbox) з однаковою назвою і списки після запитань зі знаком «?». Правильні відповіді визначаються за класами <code>correct</code>, <code>right</code>, <code>правильн…</code>, атрибутом <code>data-correct</code> або позначкою <code>checked</code>.</p>
@@ -122,7 +133,7 @@ const STATUS = { queued: ["у черзі", "badge-progress"], running: ["вик�
       <thead><tr><th>Джерело</th><th>Створено</th><th>Статус</th><th>Знайдено</th><th></th></tr></thead>
       <tbody>
         <tr v-for="j in jobs" :key="j._id" class="clickable" @click="router.push(`/admin/parser/${j._id}`)">
-          <td class="small" style="word-break: break-all">{{ j.input.urls?.length ? j.input.urls.join(", ") : "вставлений HTML" }}<div class="muted">{{ j.topic?.title }}</div></td>
+          <td class="small" style="word-break: break-all"><b v-if="j.pageTitle">{{ j.pageTitle }}<br></b>{{ j.input.urls?.length ? j.input.urls.join(", ") : "вставлений HTML" }}<div class="muted">{{ j.topic?.title }}</div></td>
           <td data-label="Створено" class="small nowrap">{{ dateTime(j.createdAt) }}</td>
           <td data-label="Статус"><span class="badge" :class="STATUS[j.status][1]">{{ STATUS[j.status][0] }}</span><div v-if="j.error" class="error-text small">{{ j.error }}</div></td>
           <td data-label="Знайдено">{{ j.itemCount }}<span v-if="j.importedCount" class="muted small"> (імпортовано {{ j.importedCount }})</span></td>

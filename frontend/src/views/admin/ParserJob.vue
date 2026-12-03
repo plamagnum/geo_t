@@ -16,6 +16,7 @@ const selected = ref([]);
 const target = ref({ topic: null, grade: null, testTitle: "" });
 const busy = ref(false);
 const zoom = ref("");
+const onlyMissing = ref(false);
 let poll = 0;
 
 async function load() {
@@ -25,6 +26,7 @@ async function load() {
     selected.value = items.value.filter((i) => !i.imported && i.options.some((o) => o.correct)).map((i) => i._id);
     target.value.topic = job.value.topic?._id || target.value.topic;
     target.value.grade = job.value.grade ?? target.value.grade;
+    if (!target.value.testTitle && job.value.pageTitle) target.value.testTitle = job.value.pageTitle;
     clearTimeout(poll);
     if (job.value.status === "queued" || job.value.status === "running") poll = setTimeout(load, 2500);
   } catch (e) { notifyError(e); }
@@ -37,6 +39,19 @@ function toggleCorrect(item, k) {
   if (item.type === "single") item.options.forEach((o, n) => { o.correct = n === k ? !o.correct : false; });
   else item.options[k].correct = !item.options[k].correct;
   if (hasAnswer(item) && !item.imported && !selected.value.includes(item._id)) selected.value.push(item._id);
+}
+function setType(item, type) {
+  item.type = type;
+  // Для одиночного вибору лишаємо лише першу позначену відповідь.
+  if (type === "single") { let seen = false; item.options.forEach((o) => { if (o.correct && seen) o.correct = false; if (o.correct) seen = true; }); }
+}
+const pending = computed(() => items.value.filter((i) => !i.imported));
+const answered = computed(() => pending.value.filter(hasAnswer).length);
+const visible = computed(() => items.value.map((item, n) => ({ item, n })).filter(({ item }) => !onlyMissing.value || (!item.imported && !hasAnswer(item))));
+function nextMissing() {
+  const item = pending.value.find((i) => !hasAnswer(i));
+  if (!item) return notify("Усі запитання мають відповідь");
+  document.getElementById(`item-${item._id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 const allChecked = computed({
   get: () => items.value.length > 0 && items.value.filter((i) => !i.imported).every((i) => selected.value.includes(i._id)),
@@ -92,12 +107,16 @@ async function retry() {
       </div>
       <div class="row mt" style="margin-bottom: 8px">
         <label class="check"><input v-model="allChecked" type="checkbox"> Обрати всі</label>
-        <span class="muted small">Клацніть на варіант, щоб позначити/зняти правильну відповідь. Жовті — без відповіді.</span>
+        <label class="check"><input v-model="onlyMissing" type="checkbox"> Лише без відповіді</label>
+        <span class="badge" :class="answered === pending.length ? 'badge-ok' : 'badge-wait'">Відповіді позначено: {{ answered }} з {{ pending.length }}</span>
+        <button v-if="answered < pending.length" class="btn btn-sm" type="button" @click="nextMissing">До наступного без відповіді <Icon name="chevronRight" :size="16" /></button>
       </div>
-      <div v-for="(item, n) in items" :key="item._id" class="parsed-item" :class="{ imported: item.imported, noanswer: !hasAnswer(item) }">
+      <p class="muted small">Клацніть на варіант, щоб позначити/зняти правильну відповідь. Жовті — без відповіді. Імпортуються лише обрані запитання з відповіддю.</p>
+      <div v-for="{ item, n } in visible" :id="`item-${item._id}`" :key="item._id" class="parsed-item" :class="{ imported: item.imported, noanswer: !item.imported && !hasAnswer(item) }">
         <input v-model="selected" type="checkbox" :value="item._id" :disabled="item.imported" :aria-label="`Обрати запитання ${n + 1}`" style="width: 20px; height: 20px; margin-top: 4px">
         <div class="stack" style="min-width: 0">
           <div class="row" style="align-items: flex-start; flex-wrap: nowrap">
+            <span class="q-num">{{ n + 1 }}</span>
             <textarea v-model="item.text" rows="2" :disabled="item.imported" aria-label="Текст запитання" style="min-height: 44px" />
             <span v-if="item.imported" class="badge badge-ok">імпортовано</span>
           </div>
@@ -106,6 +125,11 @@ async function retry() {
             <button v-for="(o, k) in item.options" :key="k" type="button" class="chip" :aria-pressed="o.correct" :disabled="item.imported" @click="toggleCorrect(item, k)">
               <img v-if="o.image" :src="o.image" alt="" style="height: 28px"> {{ o.text || "[зображення]" }}
             </button>
+          </div>
+          <div class="row small">
+            <span class="muted">Тип:</span>
+            <button type="button" class="chip" :aria-pressed="item.type === 'single'" :disabled="item.imported" @click="setType(item, 'single')">одна відповідь</button>
+            <button type="button" class="chip" :aria-pressed="item.type === 'multiple'" :disabled="item.imported" @click="setType(item, 'multiple')">кілька відповідей</button>
           </div>
           <a v-if="item.sourceUrl" :href="item.sourceUrl" target="_blank" rel="noopener noreferrer" class="muted small">джерело</a>
         </div>

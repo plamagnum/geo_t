@@ -111,7 +111,7 @@ def test_run_job_downloads_images(tmp_path: Path):
     }
     fetcher = Fetcher(allow_private=True)
     try:
-        items, log = run_job(job, fetcher, upload_dir=tmp_path / "uploads")
+        items, log, _title = run_job(job, fetcher, upload_dir=tmp_path / "uploads")
     finally:
         fetcher.close()
         server.shutdown()
@@ -133,3 +133,46 @@ def test_private_addresses_blocked():
             raise AssertionError("очікувалась помилка")
     finally:
         fetcher.close()
+
+
+NAUROK_PAGE = """
+<html><head><title>6 клас. Літосфера | Тест з географії – «На Урок»</title>
+<meta property="og:url" content="https://naurok.com.ua/test/litosfera-1.html"></head><body>
+<article class="tb-single-q" id="q1">
+  <div class="tb-single-q-head"><span class="tb-qnum">1</span><span class="tb-single-q-label">Запитання 1</span>
+  <span class="tb-chip">Одна правильна відповідь</span></div>
+  <div class="tb-single-q-body"><div class="tb-single-q-text tb-rich"><p>В якому стані речовина астеносфери?</p>
+  <p><img src="/uploads/q1.png"></p></div></div>
+  <div class="tb-single-q-label">варіанти відповідей</div>
+  <ul class="tb-single-opts">
+    <li class="tb-single-opt"><span class="tb-single-marker is-radio"></span><span class="tb-single-opt-text tb-rich"><p>Твердий, 3000<sup>0</sup>-4000<sup>0</sup></p></span></li>
+    <li class="tb-single-opt"><span class="tb-single-marker is-radio"></span><span class="tb-single-opt-text tb-rich"><p>В’язкий, пластичний</p></span></li>
+  </ul>
+</article>
+<article class="tb-single-q" id="q2">
+  <div class="tb-single-q-head"><span class="tb-qnum">2</span><span class="tb-single-q-label">Запитання 2</span>
+  <span class="tb-chip">Декілька правильних відповідей</span></div>
+  <div class="tb-single-q-body"><div class="tb-single-q-text tb-rich"><p>Оберіть вулкани:</p></div></div>
+  <ul class="tb-single-opts">
+    <li class="tb-single-opt"><span class="tb-single-marker is-checkbox"></span><span class="tb-single-opt-text tb-rich"><p>Етна</p></span></li>
+    <li class="tb-single-opt"><span class="tb-single-marker is-checkbox"></span><span class="tb-single-opt-text tb-rich"><p>Монблан</p></span></li>
+    <li class="tb-single-opt"><span class="tb-single-marker is-checkbox"></span><span class="tb-single-opt-text tb-rich"><p>H<sub>2</sub>O</p></span></li>
+  </ul>
+</article></body></html>
+"""
+
+
+def test_naurok_preset():
+    from geoparser.extract import page_meta
+    from geoparser.presets import selectors_for
+
+    url, title = page_meta(NAUROK_PAGE)
+    assert url == "https://naurok.com.ua/test/litosfera-1.html"
+    assert title == "6 клас. Літосфера"
+    qs = extract_with_selectors(NAUROK_PAGE, url, selectors_for("naurok", {}))
+    assert [q.text for q in qs] == ["В якому стані речовина астеносфери?", "Оберіть вулкани:"]
+    assert qs[0].image == "https://naurok.com.ua/uploads/q1.png"
+    assert [o.text for o in qs[0].options] == ["Твердий, 3000°-4000°", "В’язкий, пластичний"]
+    assert qs[0].type == "single" and qs[1].type == "multiple"
+    assert qs[1].options[2].text == "H₂O"
+    assert not any(o.correct for q in qs for o in q.options)

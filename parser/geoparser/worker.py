@@ -11,7 +11,7 @@ from pathlib import Path
 from bson import ObjectId
 from pymongo import MongoClient, ReturnDocument
 
-from .extract import RawQuestion, extract_auto, extract_with_selectors, find_next_page
+from .extract import RawQuestion, extract_auto, extract_with_selectors, find_next_page, page_meta
 from .fetch import Fetcher, FetchError, ImageStore
 from .presets import selectors_for
 
@@ -35,9 +35,10 @@ def parse_html(html: str, url: str, job_input: dict) -> list[RawQuestion]:
     return extract_with_selectors(html, url, selectors_for(preset, job_input.get("selectors")))
 
 
-def run_job(job: dict, fetcher: Fetcher, upload_dir: Path = UPLOAD_DIR) -> tuple[list[dict], list[str]]:
-    """Виконує одне завдання. Повертає (items, log)."""
+def run_job(job: dict, fetcher: Fetcher, upload_dir: Path = UPLOAD_DIR) -> tuple[list[dict], list[str], str]:
+    """Виконує одне завдання. Повертає (items, log, назва першої сторінки)."""
     log: list[str] = []
+    title = ""
 
     def say(message: str) -> None:
         log.append(f"{now():%H:%M:%S} {message}")
@@ -48,7 +49,10 @@ def run_job(job: dict, fetcher: Fetcher, upload_dir: Path = UPLOAD_DIR) -> tuple
 
     html = (job_input.get("html") or "").strip()
     if html:
-        base = job_input.get("baseUrl") or ""
+        canonical, title = page_meta(html)
+        base = job_input.get("baseUrl") or canonical
+        if base and not job_input.get("baseUrl"):
+            say(f"Адресу сторінки взято з HTML: {base}")
         found = parse_html(html, base, job_input)
         say(f"Вставлений HTML: знайдено запитань — {len(found)}")
         questions.extend(found)
@@ -68,6 +72,8 @@ def run_job(job: dict, fetcher: Fetcher, upload_dir: Path = UPLOAD_DIR) -> tuple
                 say(f"Помилка: {str(exc)[:300]}")
                 break
             found = parse_html(page, url, job_input)
+            if not title:
+                title = page_meta(page)[1]
             say(f"{url}: знайдено запитань — {len(found)}")
             questions.extend(found)
             url = find_next_page(page, url, next_selector) if next_selector else ""
@@ -89,7 +95,7 @@ def run_job(job: dict, fetcher: Fetcher, upload_dir: Path = UPLOAD_DIR) -> tuple
     if without_answer:
         say(f"Без позначеної правильної відповіді: {without_answer} — позначте їх вручну перед імпортом")
     say(f"Готово. Усього запитань: {len(items)}")
-    return items, log
+    return items, log, title
 
 
 def claim(jobs):
@@ -124,8 +130,8 @@ def main() -> None:
         print(f"Завдання {job['_id']}", flush=True)
         fetcher = Fetcher(allow_private=ALLOW_PRIVATE)
         try:
-            items, log = run_job(job, fetcher)
-            jobs.update_one({"_id": job["_id"]}, {"$set": {"status": "done", "items": items, "log": log, "finishedAt": now()}})
+            items, log, title = run_job(job, fetcher)
+            jobs.update_one({"_id": job["_id"]}, {"$set": {"status": "done", "items": items, "log": log, "pageTitle": title, "finishedAt": now()}})
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             jobs.update_one({"_id": job["_id"]}, {"$set": {"status": "error", "error": str(exc)[:1000], "finishedAt": now()}})

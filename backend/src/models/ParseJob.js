@@ -31,6 +31,7 @@ const parseJobSchema = new mongoose.Schema({
   grade: { type: Number, default: null },
   items: [parsedItemSchema],
   log: [String],
+  pageTitle: { type: String, default: "" },
   error: { type: String, default: "" },
   startedAt: Date,
   finishedAt: Date,

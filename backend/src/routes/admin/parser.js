@@ -10,6 +10,7 @@ const router = Router();
 
 // Готові набори селекторів. Для конкретних сайтів додаються в parser/presets.py і тут.
 export const PRESETS = [
+  { id: "naurok", title: "«На Урок» (naurok.com.ua/test/…)" },
   { id: "generic", title: "Універсальний (свої CSS-селектори)" },
   { id: "auto", title: "Автовизначення (списки з варіантами)" }
 ];
@@ -24,7 +25,8 @@ const selectors = z.object({
   optionImage: z.string().max(300).optional().default(""),
   correct: z.string().max(300).optional().default(""),
   explanation: z.string().max(300).optional().default(""),
-  nextPage: z.string().max(300).optional().default("")
+  nextPage: z.string().max(300).optional().default(""),
+  multiple: z.string().max(300).optional().default("")
 }).partial().default({});
 
 const jobSchema = z.object({
@@ -68,7 +70,7 @@ router.get("/jobs/:id", ah(async (req, res) => {
 }));
 
 router.post("/jobs/:id/retry", ah(async (req, res) => {
-  const job = await ParseJob.findOneAndUpdate({ _id: req.params.id, status: { $in: ["done", "error"] } }, { $set: { status: "queued", items: [], log: [], error: "" } }, { returnDocument: "after" });
+  const job = await ParseJob.findOneAndUpdate({ _id: req.params.id, status: { $in: ["done", "error"] } }, { $set: { status: "queued", items: [], log: [], error: "", pageTitle: "" } }, { returnDocument: "after" });
   if (!job) throw new HttpError(409, "Завдання ще виконується");
   res.json({ job: { _id: job._id, status: job.status } });
 }));

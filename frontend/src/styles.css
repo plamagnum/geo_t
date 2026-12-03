@@ -210,7 +210,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .question { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); }
 .question + .question { margin-top: 14px; }
 .question .q-title { display: flex; gap: 10px; margin: 0 0 10px; font-size: 1.1rem; font-weight: 700; }
-.question .q-num { flex: 0 0 auto; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #fff; background: var(--accent); font-size: .9rem; }
+.question .q-num, .parsed-item .q-num { flex: 0 0 auto; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #fff; background: var(--accent); font-size: .9rem; }
 .question .q-image { display: block; max-height: 340px; margin: 6px 0 12px; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
 .options { display: grid; gap: 8px; }
 .option {

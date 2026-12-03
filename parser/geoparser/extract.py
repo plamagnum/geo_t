@@ -9,8 +9,13 @@ from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from .text import clean, strip_option_mark, strip_question_number
 
+INLINE = {"a", "abbr", "b", "cite", "code", "em", "font", "i", "mark", "q", "s", "small", "span", "strong", "u", "var"}
 IGNORED = {"script", "style", "button", "input", "noscript", "select", "textarea"}
 CORRECT_HINT = re.compile(r"(^|[\s_-])(correct|right|true|answer-ok|is-correct|правильн\w*|вірн\w*)($|[\s_-])", re.I)
+# Підписи на кшталт «Декілька правильних відповідей» у шапці запитання.
+MULTIPLE_HINT = re.compile(r"(де)?кілька\s+(правильних\s+)?відповід|(де)?кілька\s+правильних|multiple\s+(choice|answers)", re.I)
+_SUPERSCRIPT = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
+_SUBSCRIPT = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 
 
 @dataclass
@@ -62,11 +67,49 @@ def _text_without(node: Tag, exclude: list[Tag]) -> str:
             if isinstance(child, NavigableString):
                 parts.append(str(child))
             elif isinstance(child, Tag) and id(child) not in skip and child.name not in IGNORED:
-                walk(child)
+                if child.name in ("sup", "sub"):
+                    parts.append(_script_text(child))
+                elif child.name in INLINE:
+                    walk(child)
+                else:  # блоковий елемент або <br> — відокремлюємо пробілом
+                    parts.append(" ")
+                    walk(child)
+                    parts.append(" ")
 
     if id(node) not in skip:
         walk(node)
-    return clean(" ".join(parts))
+    return _join_scripts(clean("".join(parts)))
+
+
+def _script_text(node: Tag) -> str:
+    """<sup>0</sup> → «°» (так у тестах часто пишуть градуси), інші цифри — надрядкові/підрядкові символи."""
+    raw = clean(node.get_text(""))
+    if node.name == "sup" and raw.lower() in ("0", "o", "о"):
+        return "°"
+    if node.name == "sup" and re.fullmatch(r"[0-9+\-]+", raw):
+        return raw.translate(_SUPERSCRIPT)
+    if node.name == "sub" and raw.isdigit():
+        return raw.translate(_SUBSCRIPT)
+    return raw
+
+
+def _join_scripts(text: str) -> str:
+    # Прибирає пробіл перед «°», ¹, ₂…, який з'являється через склеювання частин тексту.
+    return re.sub(r"\s+([°⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉])", r"\1", text)
+
+
+def page_meta(html: str) -> tuple[str, str]:
+    """(канонічна адреса, заголовок) сторінки — для вставленого HTML без адреси та назви тесту."""
+    soup = BeautifulSoup(html, "lxml")
+    url = ""
+    for tag, attr in ((soup.find("link", rel="canonical"), "href"), (soup.find("meta", property="og:url"), "content")):
+        if tag and str(tag.get(attr, "")).startswith(("http://", "https://")):
+            url = tag[attr].strip()
+            break
+    title_tag = soup.find("meta", property="og:title")
+    title = title_tag.get("content", "") if title_tag else (soup.title.get_text() if soup.title else "")
+    title = re.split(r"\s+[|–—]\s+", clean(title))[0] if title else ""
+    return url, title[:200]
 
 
 def _matches(el: Tag, selector: str) -> bool:
@@ -128,6 +171,12 @@ def extract_with_selectors(html: str, page_url: str, sel: dict[str, str]) -> lis
             exp = block.select_one(sel["explanation"])
             explanation = clean(exp.get_text(" ")) if exp else ""
         multiple = any(inp.get("type") == "checkbox" for n in option_nodes for inp in n.find_all("input"))
+        if sel.get("multiple") and not multiple:
+            multiple = bool(_select(block, sel["multiple"]))
+        if not multiple:
+            # Підказка в шапці блоку (усе, крім тексту запитання й варіантів).
+            head = _text_without(block, option_nodes + [block.select_one(sel["text"]) if sel.get("text") else None])
+            multiple = bool(MULTIPLE_HINT.search(head))
         q = RawQuestion(
             text=strip_question_number(text),
             image=_img_src(q_img, page_url),

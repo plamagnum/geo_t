@@ -9,14 +9,25 @@
   optionImage  — зображення варіанта;
   correct      — ознака правильного варіанта (варіант сам відповідає селектору або містить такий елемент);
   explanation  — пояснення/коментар до відповіді;
-  nextPage     — посилання на наступну сторінку.
+  nextPage     — посилання на наступну сторінку;
+  multiple     — елемент усередині блоку, що вказує на кілька правильних відповідей.
 
-Шаблони для конкретних сайтів додаються сюди (і в backend/src/routes/admin/parser.js → PRESETS),
-коли буде відомий HTML-код їхніх сторінок.
+Новий шаблон додається сюди і в backend/src/routes/admin/parser.js → PRESETS.
 """
 
 PRESETS: dict[str, dict[str, str]] = {
     "generic": {},
+    # «На Урок» (naurok.com.ua/test/…): сторінка перегляду тесту. Правильних відповідей
+    # у розмітці немає — їх позначають вручну на сторінці результатів парсингу.
+    "naurok": {
+        "question": ".tb-single-q",
+        "text": ".tb-single-q-text",
+        "image": ".tb-single-q-body img",
+        "option": ".tb-single-opt",
+        "optionText": ".tb-single-opt-text",
+        "optionImage": "img",
+        "multiple": ".tb-single-marker:not(.is-radio)",
+    },
 }
 
 
