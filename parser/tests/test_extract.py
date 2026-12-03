@@ -176,3 +176,34 @@ def test_naurok_preset():
     assert qs[0].type == "single" and qs[1].type == "multiple"
     assert qs[1].options[2].text == "H₂O"
     assert not any(o.correct for q in qs for o in q.options)
+
+
+def test_fetcher_handles_gzip():
+    import gzip
+
+    body = gzip.compress("<html><body><p>Привіт, світ</p></body></html>".encode())
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            if self.path == "/robots.txt":
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    fetcher = Fetcher(allow_private=True)
+    try:
+        assert "Привіт, світ" in fetcher.page(f"http://127.0.0.1:{server.server_port}/test.html")
+    finally:
+        fetcher.close()
+        server.shutdown()

@@ -75,7 +75,10 @@ class Fetcher:
                     raise FetchError(f"{url}: файл завеликий")
             if not self.allow_private:
                 _check_public(str(res.url))
-            return httpx.Response(res.status_code, headers=res.headers, content=bytes(body), request=res.request)
+            # iter_bytes() уже розпакував gzip/deflate/br, тож заголовки стиснення прибираємо,
+            # інакше httpx спробує розпакувати дані вдруге («Error -3 … incorrect header check»).
+            headers = {k: v for k, v in res.headers.items() if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}
+            return httpx.Response(res.status_code, headers=headers, content=bytes(body), request=res.request)
 
     def page(self, url: str) -> str:
         if not self._allowed_by_robots(url):
