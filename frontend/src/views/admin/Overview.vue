@@ -19,7 +19,7 @@ onMounted(async () => {
   <template v-else>
     <div class="grid grid-4">
       <RouterLink to="/admin/results?status=submitted" class="stat" :class="{ warn: stats.toCheck }" style="text-decoration:none; color:inherit"><b>{{ stats.toCheck }}</b><span>робіт чекають перевірки</span></RouterLink>
-      <RouterLink to="/admin/students" class="stat" style="text-decoration:none; color:inherit"><b>{{ stats.students }}</b><span>учнів <template v-for="(n, g) in stats.byGrade" :key="g"> · {{ g }} кл.: {{ n }}</template></span></RouterLink>
+      <RouterLink to="/admin/students" class="stat" style="text-decoration:none; color:inherit"><b>{{ stats.students }}</b><span>учнів<template v-if="stats.schools > 1"> у {{ stats.schools }} школах</template></span></RouterLink>
       <RouterLink to="/admin/assignments" class="stat" style="text-decoration:none; color:inherit"><b>{{ stats.assignments }}</b><span>активних завдань</span></RouterLink>
       <RouterLink to="/admin/questions" class="stat" style="text-decoration:none; color:inherit"><b>{{ stats.questions }}</b><span>запитань · {{ stats.tests }} тестів · {{ stats.mapWorks }} карт</span></RouterLink>
     </div>

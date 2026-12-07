@@ -1,4 +1,5 @@
 <script setup>
+import { SUBJECTS } from "../../lookups.js";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
@@ -36,7 +37,7 @@ const open = (r) => router.push(r.kind === "test" ? `/student/test/${r.id}` : `/
       <thead><tr><th>Робота</th><th>Тип</th><th>Здано</th><th>Статус</th><th>Оцінка</th></tr></thead>
       <tbody>
         <tr v-for="r in results" :key="r.id" class="clickable" @click="open(r)">
-          <td><b>{{ r.title }}</b><div v-if="r.comment" class="muted small">{{ r.comment }}</div></td>
+          <td><span class="subject-badge" :class="r.subject">{{ SUBJECTS[r.subject] }}</span> <b>{{ r.title }}</b><div v-if="r.comment" class="muted small">{{ r.comment }}</div></td>
           <td data-label="Тип">{{ r.kind === "test" ? "Тест" : "Контурна карта" }}<template v-if="r.attempt > 1"> (спроба {{ r.attempt }})</template></td>
           <td data-label="Здано" class="nowrap">{{ dateTime(r.submittedAt) }}</td>
           <td data-label="Статус"><StatusBadge :status="r.status" :late="r.late" /></td>

@@ -1,4 +1,5 @@
 <script setup>
+import { SUBJECTS } from "../../lookups.js";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
@@ -100,7 +101,7 @@ function action(a) {
         <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "test" ? "Тест" : "Контурна карта" }}</span>
         <StatusBadge v-if="last(a)" :status="last(a).status" :late="last(a).late" />
       </div>
-      <h3>{{ a.title }}</h3>
+      <h3><span class="subject-badge" :class="a.subject">{{ SUBJECTS[a.subject] }}</span> {{ a.title }}</h3>
       <p v-if="a.note" class="muted small mb0">{{ a.note }}</p>
       <div class="meta">
         <span v-if="a.dueAt" :class="{ 'error-text': isOverdue(a) && state(a) !== 'done' }"><Icon name="clock" :size="14" /> до {{ dateTime(a.dueAt) }}</span>

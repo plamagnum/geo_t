@@ -28,7 +28,7 @@ async function submit() {
     <h1>Профіль</h1>
     <div class="card">
       <p class="mb0"><b>{{ auth.user.name }}</b></p>
-      <p class="muted mb0">Логін: {{ auth.user.login }}<template v-if="auth.user.grade"> · {{ auth.user.grade }} клас</template></p>
+      <p class="muted mb0">Логін: {{ auth.user.login }}<template v-if="auth.user.grade"> · {{ auth.user.grade }}{{ auth.user.classLetter ? `-${auth.user.classLetter}` : "" }} клас</template><template v-if="auth.user.schoolName"> · {{ auth.user.schoolName }}</template></p>
     </div>
     <form class="card stack" @submit.prevent="submit">
       <h2>Змінити пароль</h2>

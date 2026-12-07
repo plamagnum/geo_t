@@ -2,10 +2,11 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import rateLimit from "express-rate-limit";
-import { User } from "../models/index.js";
+import { User, School } from "../models/index.js";
+import { publicUser, normalizeCode } from "../services/schools.js";
 import { ah, parse, HttpError } from "../middleware/errors.js";
 import { issueToken, clearToken } from "../middleware/auth.js";
-import { config, GRADES } from "../config.js";
+import { GRADES, normalizeLetter } from "../config.js";
 
 const router = Router();
 
@@ -18,28 +19,44 @@ const registerSchema = z.object({
   name: z.string().trim().min(3, "вкажіть прізвище та ім'я").max(120),
   login: loginField,
   password: z.string().min(6, "пароль — щонайменше 6 символів").max(100),
-  grade: z.coerce.number().int().refine((g) => GRADES.includes(g), "оберіть клас від 6 до 9"),
-  code: z.string().optional()
+  grade: z.coerce.number().int().refine((g) => GRADES.includes(g), `оберіть клас від ${GRADES[0]} до ${GRADES.at(-1)}`),
+  classLetter: z.string().max(10).optional().default("").transform(normalizeLetter),
+  code: z.string().trim().min(1, "введіть код школи від учителя").max(40)
 });
 
+async function schoolByCode(code) {
+  const school = await School.findOne({ code: normalizeCode(code) });
+  if (!school) throw new HttpError(404, "Школу з таким кодом не знайдено. Перевірте код у вчителя.");
+  if (!school.registrationOpen) throw new HttpError(403, "Реєстрацію в цій школі закрито. Зверніться до вчителя.");
+  return school;
+}
+
 router.get("/config", (req, res) => {
-  res.json({ registrationCodeRequired: Boolean(config.registrationCode), grades: GRADES });
+  res.json({ grades: GRADES });
 });
+
+// Перевірка коду школи під час реєстрації: показуємо учневі назву школи.
+router.get("/school", limiter, ah(async (req, res) => {
+  const school = await schoolByCode(String(req.query.code || ""));
+  res.json({ school: { name: school.name } });
+}));
 
 router.post("/register", limiter, ah(async (req, res) => {
   const data = parse(registerSchema, req.body);
-  if (config.registrationCode && data.code !== config.registrationCode) throw new HttpError(403, "Невірний код реєстрації");
+  const school = await schoolByCode(data.code);
   if (await User.exists({ login: data.login })) throw new HttpError(409, "Такий логін уже зайнятий");
   const user = await User.create({
     name: data.name,
     login: data.login,
     passwordHash: await bcrypt.hash(data.password, 10),
     role: "student",
+    school: school._id,
     grade: data.grade,
+    classLetter: data.classLetter,
     lastLoginAt: new Date()
   });
   issueToken(res, user);
-  res.status(201).json({ user: user.toPublic() });
+  res.status(201).json({ user: await publicUser(user) });
 }));
 
 router.post("/login", limiter, ah(async (req, res) => {
@@ -50,7 +67,7 @@ router.post("/login", limiter, ah(async (req, res) => {
   user.lastLoginAt = new Date();
   await user.save();
   issueToken(res, user);
-  res.json({ user: user.toPublic() });
+  res.json({ user: await publicUser(user) });
 }));
 
 router.post("/logout", (req, res) => {
@@ -58,9 +75,9 @@ router.post("/logout", (req, res) => {
   res.json({ ok: true });
 });
 
-router.get("/me", (req, res) => {
-  res.json({ user: req.user ? req.user.toPublic() : null });
-});
+router.get("/me", ah(async (req, res) => {
+  res.json({ user: await publicUser(req.user) });
+}));
 
 router.post("/password", limiter, ah(async (req, res) => {
   if (!req.user) throw new HttpError(401, "Потрібно увійти");

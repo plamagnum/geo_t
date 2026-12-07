@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Question, Topic, Test } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { normalizeQuestion, parseImport } from "../../services/questionImport.js";
-import { grade, optionalId, objectId, pageParams, escapeRegex } from "./common.js";
+import { grade, optionalId, objectId, pageParams, escapeRegex, subject, subjectFilter } from "./common.js";
 
 const router = Router();
 
@@ -13,6 +13,7 @@ function listFilter(query) {
   if (query.topic === "none") filter.topic = null;
   else if (query.topic) filter.topic = query.topic;
   if (query.grade) filter.grade = Number(query.grade);
+  if (subjectFilter(query.subject)) filter.subject = query.subject;
   if (query.type) filter.type = query.type;
   if (query.q) filter.text = { $regex: escapeRegex(String(query.q).slice(0, 100)), $options: "i" };
   if (query.ids) filter._id = { $in: String(query.ids).split(",").filter(Boolean) };
@@ -51,12 +52,12 @@ router.get("/:id", ah(async (req, res) => {
   res.json({ question });
 }));
 
-const meta = z.object({ topic: optionalId, grade });
+const meta = z.object({ topic: optionalId, grade, subject });
 
 function fromBody(body) {
-  const { topic, grade: g } = parse(meta, body);
-  const q = normalizeQuestion({ ...body, topic: undefined, grade: undefined });
-  return { text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic, grade: g };
+  const { topic, grade: g, subject: subj } = parse(meta, body);
+  const q = normalizeQuestion({ ...body, topic: undefined, grade: undefined, subject: undefined });
+  return { text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic, grade: g, subject: subj };
 }
 
 router.post("/", ah(async (req, res) => {
@@ -87,8 +88,9 @@ router.post("/bulk-delete", ah(async (req, res) => {
 }));
 
 router.post("/bulk-update", ah(async (req, res) => {
-  const { ids, topic, grade: g } = parse(z.object({ ids: z.array(objectId).min(1).max(1000), topic: optionalId, grade }), req.body);
+  const { ids, topic, grade: g, subject: subj } = parse(z.object({ ids: z.array(objectId).min(1).max(1000), topic: optionalId, grade, subject }), req.body);
   const set = {};
+  if ("subject" in req.body) set.subject = subj;
   if ("topic" in req.body) set.topic = topic;
   if ("grade" in req.body) set.grade = g;
   const result = await Question.updateMany({ _id: { $in: ids } }, { $set: set });
@@ -96,21 +98,22 @@ router.post("/bulk-update", ah(async (req, res) => {
 }));
 
 // Знаходить або створює тему за назвою.
-async function topicByTitle(title, g, cache) {
-  const key = `${title.toLowerCase()}|${g ?? ""}`;
+async function topicByTitle(title, g, subj, cache) {
+  const key = `${title.toLowerCase()}|${g ?? ""}|${subj}`;
   if (cache.has(key)) return cache.get(key);
   const re = new RegExp(`^${escapeRegex(title)}$`, "i");
-  const topic = (await Topic.findOne({ title: re, grade: g ?? null })) || (await Topic.findOne({ title: re })) || (await Topic.create({ title, grade: g ?? null }));
+  const topic = (await Topic.findOne({ title: re, grade: g ?? null, subject: subj })) || (await Topic.findOne({ title: re, subject: subj })) || (await Topic.create({ title, grade: g ?? null, subject: subj }));
   cache.set(key, topic._id);
   return topic._id;
 }
 
 // Імпорт JSON. dryRun=true — лише перевірка.
 router.post("/import", express.json({ limit: "10mb" }), ah(async (req, res) => {
-  const { data, topic, grade: g, dryRun, testTitle } = parse(z.object({
+  const { data, topic, grade: g, subject: subj, dryRun, testTitle } = parse(z.object({
     data: z.unknown(),
     topic: optionalId,
     grade,
+    subject,
     dryRun: z.boolean().optional().default(false),
     testTitle: z.string().trim().max(200).optional()
   }), req.body);
@@ -125,13 +128,13 @@ router.post("/import", express.json({ limit: "10mb" }), ah(async (req, res) => {
     const qGrade = q.grade ?? g ?? defaults.grade ?? null;
     let topicId = topic;
     const title = q.topicTitle || (!topic ? defaults.topic : null);
-    if (title) topicId = await topicByTitle(title, qGrade, cache);
-    docs.push({ text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic: topicId, grade: qGrade });
+    if (title) topicId = await topicByTitle(title, qGrade, subj, cache);
+    docs.push({ text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic: topicId, grade: qGrade, subject: subj });
   }
   const created = await Question.insertMany(docs);
   let test = null;
   if (testTitle) {
-    test = await Test.create({ title: testTitle, topic: docs[0]?.topic || null, grade: g ?? defaults.grade ?? null, questions: created.map((q) => q._id) });
+    test = await Test.create({ title: testTitle, topic: docs[0]?.topic || null, grade: g ?? defaults.grade ?? null, subject: subj, questions: created.map((q) => q._id) });
   }
   res.status(201).json({ ok: true, count: created.length, ids: created.map((q) => q._id), test });
 }));

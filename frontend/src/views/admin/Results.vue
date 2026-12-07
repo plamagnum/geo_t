@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notifyError } from "../../store.js";
-import { GRADES, loadStudents, students } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadStudents, students, loadSchools, schools, classLabel } from "../../lookups.js";
 import { dateTime } from "../../format.js";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
@@ -13,7 +13,7 @@ const route = useRoute();
 const router = useRouter();
 const q = route.query;
 const filters = reactive({
-  grade: q.grade || "", student: q.student || "", kind: q.kind || "", status: q.status || "",
+  school: q.school || "", grade: q.grade || "", letter: q.letter || "", student: q.student || "", kind: q.kind || "", status: q.status || "",
   assignment: q.assignment || "", from: q.from || "", to: q.to || "", late: q.late || ""
 });
 const data = ref({ submissions: [], total: 0, limit: 100, average: null, toCheck: 0 });
@@ -24,11 +24,12 @@ const loading = ref(false);
 async function load() {
   loading.value = true;
   try {
-    data.value = await api.get("/api/admin/submissions", { ...filters, page: page.value, limit: 100 });
+    data.value = await api.get("/api/admin/submissions", { ...filters, subject: subject.value, page: page.value, limit: 100 });
   } catch (e) { notifyError(e); } finally { loading.value = false; }
 }
 onMounted(async () => {
   loadStudents().catch(notifyError);
+  loadSchools().catch(notifyError);
   api.get("/api/admin/assignments").then((r) => { assignments.value = r.assignments; }).catch(notifyError);
   await load();
 });
@@ -38,11 +39,15 @@ watch(() => ({ ...filters }), () => {
   load();
 });
 watch(page, load);
+watch(subject, () => { page.value = 1; load(); });
 
-const studentOptions = computed(() => students.value.filter((s) => !filters.grade || s.grade === Number(filters.grade)));
+const studentOptions = computed(() => students.value.filter((s) => (!filters.school || String(s.school) === filters.school)
+  && (!filters.grade || s.grade === Number(filters.grade)) && (!filters.letter || s.classLetter === filters.letter)));
+const letters = computed(() => [...new Set(schools.value.filter((x) => !filters.school || x._id === filters.school)
+  .flatMap((x) => x.classes).filter((c) => (!filters.grade || c.grade === Number(filters.grade)) && c.letter).map((c) => c.letter))].sort());
 const pages = computed(() => Math.max(1, Math.ceil(data.value.total / data.value.limit)));
 const reset = () => Object.keys(filters).forEach((k) => { filters[k] = ""; });
-const exportUrl = computed(() => `/api/admin/submissions/export.csv${api.qs(filters)}`);
+const exportUrl = computed(() => `/api/admin/submissions/export.csv${api.qs({ ...filters, subject: subject.value })}`);
 const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
 </script>
 
@@ -53,10 +58,12 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
   </div>
 
   <div class="toolbar-filters mt">
+    <label v-if="schools.length > 1" class="field"><span>Школа</span><select v-model="filters.school"><option value="">Усі</option><option v-for="x in schools" :key="x._id" :value="x._id">{{ x.name }}</option></select></label>
     <label class="field"><span>Клас</span><select v-model="filters.grade"><option value="">Усі</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select></label>
-    <label class="field"><span>Учень</span><select v-model="filters.student"><option value="">Усі учні</option><option v-for="s in studentOptions" :key="s._id" :value="s._id">{{ s.name }} ({{ s.grade }})</option></select></label>
+    <label v-if="letters.length || filters.letter" class="field"><span>Буква</span><select v-model="filters.letter"><option value="">Усі</option><option v-for="l in letters" :key="l" :value="l">{{ l }}</option></select></label>
+    <label class="field"><span>Учень</span><select v-model="filters.student"><option value="">Усі учні</option><option v-for="s in studentOptions" :key="s._id" :value="s._id">{{ s.name }} ({{ classLabel(s.grade, s.classLetter) }})</option></select></label>
     <label class="field"><span>Завдання</span><select v-model="filters.assignment"><option value="">Усі</option><option v-for="a in assignments" :key="a._id" :value="a._id">{{ titleOf(a) }}</option></select></label>
-    <label class="field"><span>Тип</span><select v-model="filters.kind"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option></select></label>
+    <label v-if="subject !== 'informatics'" class="field"><span>Тип</span><select v-model="filters.kind"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option></select></label>
     <label class="field"><span>Статус</span><select v-model="filters.status"><option value="">Здані</option><option value="submitted">На перевірці</option><option value="checked">Перевірені</option><option value="returned">Повернені</option><option value="in_progress">Виконуються</option></select></label>
     <label class="field"><span>Здано з</span><input v-model="filters.from" type="date"></label>
     <label class="field"><span>по</span><input v-model="filters.to" type="date"></label>
@@ -77,8 +84,8 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
         <tr v-if="loading && !data.submissions.length"><td colspan="6" class="empty">Завантаження…</td></tr>
         <tr v-else-if="!data.submissions.length"><td colspan="6" class="empty">Немає робіт за цими умовами.</td></tr>
         <tr v-for="s in data.submissions" :key="s.id" class="clickable" @click="router.push(`/admin/results/${s.id}`)">
-          <td><b>{{ s.student?.name || "видалений учень" }}</b> <span class="muted small">{{ s.grade }} кл.</span></td>
-          <td data-label="Завдання">{{ s.assignment?.title || "—" }} <span class="muted small">({{ s.kind === "test" ? "тест" : "карта" }}<template v-if="s.attempt > 1">, спроба {{ s.attempt }}</template>)</span></td>
+          <td><b>{{ s.student?.name || "видалений учень" }}</b> <span class="muted small">{{ classLabel(s.grade, s.classLetter) }}<template v-if="schools.length > 1"> · {{ s.schoolName }}</template></span></td>
+          <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :class="s.subject" :title="SUBJECTS[s.subject]">{{ SUBJECT_SHORT[s.subject] }}</span> {{ s.assignment?.title || "—" }} <span class="muted small">({{ s.kind === "test" ? "тест" : "карта" }}<template v-if="s.attempt > 1">, спроба {{ s.attempt }}</template>)</span></td>
           <td data-label="Здано" class="nowrap small">{{ dateTime(s.submittedAt) }}</td>
           <td data-label="Статус"><StatusBadge :status="s.status" :late="s.late" /><span v-if="s.autoSubmitted" class="badge" title="Здано автоматично після завершення часу">авто</span></td>
           <td data-label="Бали" class="small">{{ s.score !== null ? `${s.score}/${s.maxScore}` : "—" }}</td>

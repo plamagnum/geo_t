@@ -1,24 +1,25 @@
 <script setup>
-import { ref, reactive, onMounted, watch } from "vue";
-import { useRouter } from "vue-router";
+import { ref, reactive, computed, onMounted, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES } from "../../lookups.js";
+import { GRADES, loadSchools, schools, classLabel } from "../../lookups.js";
 import { dateTime } from "../../format.js";
 import MarkBadge from "../../components/MarkBadge.vue";
 import Modal from "../../components/Modal.vue";
 import Icon from "../../components/Icon.vue";
 
+const route = useRoute();
 const router = useRouter();
 const list = ref([]);
-const filters = reactive({ grade: "", q: "" });
-const promote = ref(null);
+const filters = reactive({ school: route.query.school || "", grade: route.query.grade || "", letter: route.query.letter || "", q: "" });
 const password = ref(null);
+const moving = ref(null);
 
 async function load() {
   try { list.value = (await api.get("/api/admin/students", filters)).students; } catch (e) { notifyError(e); }
 }
-onMounted(load);
+onMounted(() => { load(); loadSchools().catch(notifyError); });
 let t = 0;
 watch(() => ({ ...filters }), () => { clearTimeout(t); t = setTimeout(load, 300); });
 
@@ -40,37 +41,44 @@ async function remove(s) {
   if (!window.confirm(`Видалити учня ${s.name}? Усі його роботи теж буде видалено.`)) return;
   try { await api.del(`/api/admin/students/${s.id}`); await load(); } catch (e) { notifyError(e); }
 }
-async function doPromote() {
-  const { from, to } = promote.value;
-  if (!window.confirm(`Перевести всіх учнів ${from} класу в ${to} клас?`)) return;
-  try {
-    const res = await api.post("/api/admin/students/promote", { from, to });
-    notify(`Переведено: ${res.updated}`);
-    promote.value = null;
-    await load();
-  } catch (e) { notifyError(e); }
+// Зміна школи, класу й букви учня.
+const startMove = (s) => { moving.value = { s, school: s.school, grade: s.grade, classLetter: s.classLetter }; };
+async function saveMove() {
+  const { s, ...patch } = moving.value;
+  await update(s, patch);
+  s.schoolName = schools.value.find((x) => x._id === patch.school)?.name || s.schoolName;
+  moving.value = null;
 }
+// Букви класів обраної школи (для фільтра).
+const letters = computed(() => {
+  const list = schools.value.filter((x) => !filters.school || x._id === filters.school)
+    .flatMap((x) => x.classes).filter((c) => (!filters.grade || c.grade === Number(filters.grade)) && c.letter).map((c) => c.letter);
+  return [...new Set(list)].sort();
+});
 const randomPassword = () => Math.random().toString(36).slice(2, 10);
 </script>
 
 <template>
   <div class="row between">
     <h1 class="mb0">Учні <span class="muted" style="font-size: 1rem">({{ list.length }})</span></h1>
-    <button class="btn" type="button" @click="promote = { from: 6, to: 7 }">Перевести клас</button>
+    <RouterLink class="btn" to="/admin/schools"><Icon name="school" :size="18" /> Школи й коди</RouterLink>
   </div>
-  <p class="muted">Учні реєструються самі на сторінці входу й обирають клас. Тут можна змінити клас, скинути пароль або вимкнути обліковий запис.</p>
+  <p class="muted">Учні реєструються самі за кодом школи й обирають клас. Тут можна перевести учня в інший клас чи школу, скинути пароль або вимкнути обліковий запис. Переведення всіх у наступний клас — на сторінці «Школи й класи».</p>
   <div class="toolbar-filters">
     <label class="field"><span>Пошук</span><input v-model="filters.q" type="search" placeholder="Ім’я або логін"></label>
+    <label v-if="schools.length > 1" class="field"><span>Школа</span><select v-model="filters.school"><option value="">Усі</option><option v-for="x in schools" :key="x._id" :value="x._id">{{ x.name }}</option></select></label>
     <label class="field"><span>Клас</span><select v-model="filters.grade"><option value="">Усі</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select></label>
+    <label v-if="letters.length || filters.letter" class="field"><span>Буква</span><select v-model="filters.letter"><option value="">Усі</option><option v-for="l in letters" :key="l" :value="l">{{ l }}</option></select></label>
   </div>
   <div v-if="!list.length" class="card empty">Учнів не знайдено.</div>
   <div v-else class="table-wrap">
     <table class="table responsive">
-      <thead><tr><th>Учень</th><th>Клас</th><th>Робіт</th><th>Середня</th><th>Останній вхід</th><th>Активний</th><th></th></tr></thead>
+      <thead><tr><th>Учень</th><th>Клас</th><th v-if="schools.length > 1">Школа</th><th>Робіт</th><th>Середня</th><th>Останній вхід</th><th>Активний</th><th></th></tr></thead>
       <tbody>
         <tr v-for="s in list" :key="s.id" :style="{ opacity: s.active ? 1 : .55 }">
           <td><b>{{ s.name }}</b><div class="muted small">{{ s.login }}</div></td>
-          <td data-label="Клас"><select :value="s.grade" style="min-height: 36px; width: auto" aria-label="Клас" @change="update(s, { grade: Number($event.target.value) })"><option v-for="g in GRADES" :key="g" :value="g">{{ g }}</option></select></td>
+          <td data-label="Клас"><button class="btn btn-sm" type="button" title="Змінити клас або школу" @click="startMove(s)">{{ classLabel(s.grade, s.classLetter) }} <Icon name="edit" :size="14" /></button></td>
+          <td v-if="schools.length > 1" data-label="Школа" class="small">{{ s.schoolName }}</td>
           <td data-label="Робіт">{{ s.submissions }}</td>
           <td data-label="Середня"><MarkBadge :mark="s.average" /></td>
           <td data-label="Останній вхід" class="small nowrap">{{ dateTime(s.lastLoginAt) }}</td>
@@ -89,12 +97,15 @@ const randomPassword = () => Math.random().toString(36).slice(2, 10);
     <label class="field"><span>Пароль (повідомте його учневі)</span><input v-model="password.value" type="text" minlength="6"></label>
     <template #foot><button class="btn" type="button" @click="password = null">Скасувати</button><button class="btn btn-primary" type="button" @click="setPassword">Встановити</button></template>
   </Modal>
-  <Modal v-if="promote" title="Перевести учнів у наступний клас" @close="promote = null">
-    <div class="grid grid-2">
-      <label class="field"><span>З класу</span><select v-model.number="promote.from"><option v-for="g in GRADES" :key="g" :value="g">{{ g }}</option></select></label>
-      <label class="field"><span>У клас</span><select v-model.number="promote.to"><option v-for="g in GRADES" :key="g" :value="g">{{ g }}</option></select></label>
+  <Modal v-if="moving" :title="`Клас учня: ${moving.s.name}`" @close="moving = null">
+    <div class="stack">
+      <label class="field"><span>Школа</span><select v-model="moving.school"><option v-for="x in schools" :key="x._id" :value="x._id">{{ x.name }}</option></select></label>
+      <div class="grid grid-2">
+        <label class="field"><span>Клас</span><select v-model.number="moving.grade"><option v-for="g in GRADES" :key="g" :value="g">{{ g }}</option></select></label>
+        <label class="field"><span>Буква</span><input v-model="moving.classLetter" type="text" maxlength="3" placeholder="—" style="text-transform: uppercase"></label>
+      </div>
+      <p class="hint mb0">Уже здані роботи зберігають клас, у якому їх виконано.</p>
     </div>
-    <p class="hint">Порада: на початку року переводьте від старших до молодших (8→9, потім 7→8, 6→7).</p>
-    <template #foot><button class="btn" type="button" @click="promote = null">Скасувати</button><button class="btn btn-primary" type="button" @click="doPromote">Перевести</button></template>
+    <template #foot><button class="btn" type="button" @click="moving = null">Скасувати</button><button class="btn btn-primary" type="button" @click="saveMove">Зберегти</button></template>
   </Modal>
 </template>

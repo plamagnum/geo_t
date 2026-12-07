@@ -5,7 +5,9 @@ import { Submission, Question, Assignment, Test, MapWork, User } from "../../mod
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { syncAttempt } from "../../services/attempts.js";
 import { removeUpload } from "../../services/uploads.js";
-import { pageParams } from "./common.js";
+import { pageParams, subjectFilter } from "./common.js";
+import { normalizeLetter, SUBJECT_TITLES } from "../../config.js";
+import { schoolNames } from "../../services/schools.js";
 
 const router = Router();
 
@@ -30,7 +32,10 @@ const toId = (value) => {
 
 function filterFrom(query) {
   const filter = {};
+  if (query.school) filter.school = toId(query.school);
   if (query.grade) filter.grade = Number(query.grade);
+  if (query.letter) filter.classLetter = normalizeLetter(query.letter);
+  if (subjectFilter(query.subject)) filter.subject = query.subject;
   if (query.student) filter.student = toId(query.student);
   if (query.kind) filter.kind = query.kind;
   if (query.assignment) filter.assignment = toId(query.assignment);
@@ -49,13 +54,17 @@ function filterFrom(query) {
   return filter;
 }
 
-const row = (s) => ({
+const row = (s, names = new Map()) => ({
   id: s._id,
   kind: s.kind,
+  subject: s.subject,
   status: s.status,
   attempt: s.attempt,
+  school: s.school,
+  schoolName: names.get(String(s.school)) || "",
   grade: s.grade,
-  student: s.student ? { id: s.student._id, name: s.student.name, login: s.student.login, grade: s.student.grade } : null,
+  classLetter: s.classLetter || "",
+  student: s.student ? { id: s.student._id, name: s.student.name, login: s.student.login, grade: s.student.grade, classLetter: s.student.classLetter } : null,
   assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title, dueAt: s.assignment.dueAt } : null,
   startedAt: s.startedAt,
   submittedAt: s.submittedAt,
@@ -71,7 +80,7 @@ const row = (s) => ({
 });
 
 const populateList = (query) => query
-  .populate("student", "name login grade")
+  .populate("student", "name login grade classLetter")
   .populate({ path: "assignment", select: "title dueAt test mapWork", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
 
 router.get("/", ah(async (req, res) => {
@@ -84,7 +93,8 @@ router.get("/", ah(async (req, res) => {
     Submission.countDocuments(filter),
     Submission.aggregate([{ $match: filter }, { $group: { _id: null, avg: { $avg: "$mark" }, toCheck: { $sum: { $cond: [{ $eq: ["$status", "submitted"] }, 1, 0] } } } }])
   ]);
-  res.json({ submissions: subs.map(row), total, page, limit, average: summary[0]?.avg ? Math.round(summary[0].avg * 10) / 10 : null, toCheck: summary[0]?.toCheck || 0 });
+  const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
+  res.json({ submissions: subs.map((s) => row(s, names)), total, page, limit, average: summary[0]?.avg ? Math.round(summary[0].avg * 10) / 10 : null, toCheck: summary[0]?.toCheck || 0 });
 }));
 
 // CSV для Excel (роздільник «;», BOM для кирилиці).
@@ -96,9 +106,10 @@ router.get("/export.csv", ah(async (req, res) => {
   };
   const fmt = (d) => (d ? new Date(d).toLocaleString("uk-UA", { timeZone: process.env.TZ || "Europe/Kyiv" }) : "");
   const statuses = { submitted: "на перевірці", checked: "перевірено", returned: "повернено", in_progress: "виконується" };
-  const lines = [["Учень", "Логін", "Клас", "Завдання", "Тип", "Спроба", "Статус", "Здано", "Із запізненням", "Бали", "Відсоток", "Оцінка", "Коментар"].join(";")];
-  subs.map(row).forEach((r) => lines.push([
-    r.student?.name, r.student?.login, r.grade, r.assignment?.title, r.kind === "test" ? "тест" : "контурна карта", r.attempt,
+  const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
+  const lines = [["Учень", "Логін", "Школа", "Клас", "Предмет", "Завдання", "Тип", "Спроба", "Статус", "Здано", "Із запізненням", "Бали", "Відсоток", "Оцінка", "Коментар"].join(";")];
+  subs.map((s) => row(s, names)).forEach((r) => lines.push([
+    r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, SUBJECT_TITLES[r.subject] || "", r.assignment?.title, r.kind === "test" ? "тест" : "контурна карта", r.attempt,
     statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment
   ].map(esc).join(";")));
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -109,7 +120,7 @@ router.get("/export.csv", ah(async (req, res) => {
 router.get("/:id", ah(async (req, res) => {
   const sub = await populateList(Submission.findById(req.params.id));
   if (!sub) throw notFound("Роботу");
-  const result = row(sub);
+  const result = row(sub, await schoolNames([String(sub.school)]));
   if (sub.kind === "test") {
     const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } }).lean();
     const byId = new Map(questions.map((q) => [String(q._id), q]));
@@ -147,7 +158,7 @@ router.patch("/:id", ah(async (req, res) => {
     sub.checkedBy = req.user._id;
   }
   await sub.save();
-  res.json({ submission: row(await populateList(Submission.findById(sub._id))) });
+  res.json({ submission: row(await populateList(Submission.findById(sub._id)), await schoolNames([String(sub.school)])) });
 }));
 
 // Видалення роботи — учень зможе пройти тест або здати карту заново.
@@ -159,7 +170,9 @@ router.delete("/:id", ah(async (req, res) => {
 }));
 
 router.get("/meta/students", ah(async (req, res) => {
-  res.json({ students: await User.find({ role: "student" }).select("name grade login").sort({ grade: 1, name: 1 }).lean() });
+  const filter = { role: "student" };
+  if (req.query.school) filter.school = req.query.school;
+  res.json({ students: await User.find(filter).select("name grade classLetter login school").sort({ grade: 1, classLetter: 1, name: 1 }).lean() });
 }));
 
 export default router;

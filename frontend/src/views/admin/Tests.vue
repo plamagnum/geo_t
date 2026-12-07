@@ -1,9 +1,9 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject } from "../../lookups.js";
 import { timerLabel } from "../../format.js";
 import Icon from "../../components/Icon.vue";
 
@@ -14,9 +14,10 @@ const loading = ref(true);
 
 async function load() {
   loading.value = true;
-  try { tests.value = (await api.get("/api/admin/tests", { grade: grade.value })).tests; } catch (e) { notifyError(e); } finally { loading.value = false; }
+  try { tests.value = (await api.get("/api/admin/tests", { grade: grade.value, subject: subject.value })).tests; } catch (e) { notifyError(e); } finally { loading.value = false; }
 }
 onMounted(load);
+watch(subject, load);
 
 const timer = (t) => timerLabel(t.settings.timerMode === "total" ? { mode: "total", seconds: t.settings.timerMinutes * 60 } : t.settings.timerMode === "perQuestion" ? { mode: "perQuestion", seconds: t.settings.timerSeconds } : { mode: "off" });
 
@@ -49,7 +50,7 @@ async function remove(t) {
       <thead><tr><th>Назва</th><th>Клас</th><th>Запитань</th><th>Час</th><th>Спроб</th><th></th></tr></thead>
       <tbody>
         <tr v-for="t in tests" :key="t._id" class="clickable" @click="router.push(`/admin/tests/${t._id}`)">
-          <td><b>{{ t.title }}</b><div class="muted small">{{ t.topic?.title }}</div></td>
+          <td><span v-if="!subject" class="subject-badge" :class="t.subject" :title="SUBJECTS[t.subject]">{{ SUBJECT_SHORT[t.subject || "geography"] }}</span> <b>{{ t.title }}</b><div class="muted small">{{ t.topic?.title }}</div></td>
           <td data-label="Клас">{{ t.grade || "—" }}</td>
           <td data-label="Запитань">{{ t.questionCount }}</td>
           <td data-label="Час" class="small">{{ timer(t) }}</td>

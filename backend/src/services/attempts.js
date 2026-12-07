@@ -2,6 +2,7 @@ import { Question, Submission, Test } from "../models/index.js";
 import { HttpError } from "../middleware/errors.js";
 import { config } from "../config.js";
 import { scoreQuestion, toMark, shuffle } from "./scoring.js";
+import { snapshot } from "./visibility.js";
 
 const graceMs = () => config.timerGraceSeconds * 1000;
 
@@ -39,8 +40,7 @@ export async function startTestAttempt(assignment, student, now = new Date()) {
   return Submission.create({
     assignment: assignment._id,
     kind: "test",
-    student: student._id,
-    grade: student.grade,
+    ...snapshot(student, assignment),
     attempt: (last?.attempt || 0) + 1,
     startedAt: now,
     deadlineAt: timer.mode === "total" ? new Date(now.getTime() + timer.seconds * 1000) : null,

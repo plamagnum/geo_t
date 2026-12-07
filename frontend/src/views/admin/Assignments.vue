@@ -1,9 +1,9 @@
 <script setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadSchools, schools, classLabel } from "../../lookups.js";
 import { dateTime, toLocalInput } from "../../format.js";
 import { MAPS } from "../../outline/maps.js";
 import Modal from "../../components/Modal.vue";
@@ -13,14 +13,14 @@ import Icon from "../../components/Icon.vue";
 const route = useRoute();
 const router = useRouter();
 const list = ref([]);
-const filters = reactive({ kind: "", grade: "" });
+const filters = reactive({ kind: "", grade: "", school: "" });
 const tests = ref([]);
 const mapWorks = ref([]);
 const editing = ref(null);
 const busy = ref(false);
 
 async function load() {
-  try { list.value = (await api.get("/api/admin/assignments", filters)).assignments; } catch (e) { notifyError(e); }
+  try { list.value = (await api.get("/api/admin/assignments", { ...filters, subject: subject.value })).assignments; } catch (e) { notifyError(e); }
 }
 async function loadSources() {
   const [t, m] = await Promise.all([api.get("/api/admin/tests"), api.get("/api/admin/mapworks")]);
@@ -28,7 +28,13 @@ async function loadSources() {
   mapWorks.value = m.mapWorks;
 }
 
+watch(subject, load);
+// Тести поточного предмета (контурні карти — лише географія).
+const testOptions = computed(() => tests.value.filter((t) => !subject.value || (t.subject || "geography") === subject.value || t._id === editing.value?.test));
+const mapsAllowed = computed(() => subject.value !== "informatics");
+
 onMounted(async () => {
+  loadSchools().catch(notifyError);
   await Promise.all([load(), loadSources().catch(notifyError)]);
   if (route.query.new) {
     edit(null, { test: route.query.test, mapWork: route.query.mapWork });
@@ -40,7 +46,7 @@ function edit(a, preset = {}) {
   if (a) {
     editing.value = {
       _id: a._id, kind: a.kind, test: a.test?._id || null, mapWork: a.mapWork?._id || null, title: a.title, note: a.note,
-      targets: { grades: [...a.targets.grades], students: a.targets.students.map((s) => s._id) },
+      targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) },
       availableFrom: toLocalInput(a.availableFrom), dueAt: toLocalInput(a.dueAt), allowLate: a.allowLate, active: a.active
     };
   } else {
@@ -48,10 +54,11 @@ function edit(a, preset = {}) {
     week.setHours(23, 59, 0, 0);
     editing.value = {
       kind: preset.mapWork ? "map" : "test", test: preset.test || null, mapWork: preset.mapWork || null, title: "", note: "",
-      targets: { grades: [], students: [] }, availableFrom: "", dueAt: toLocalInput(week), allowLate: true, active: true
+      targets: { classes: [], students: [] }, availableFrom: "", dueAt: toLocalInput(week), allowLate: true, active: true
     };
     const source = preset.test ? tests.value.find((t) => t._id === preset.test) : mapWorks.value.find((m) => m._id === preset.mapWork);
-    if (source?.grade) editing.value.targets.grades = [source.grade];
+    // Якщо школа одна й у тесту вказано клас — одразу обираємо цю паралель.
+    if (source?.grade && schools.value.length === 1) editing.value.targets.classes = [{ school: schools.value[0]._id, grade: source.grade, letter: "" }];
   }
 }
 
@@ -78,17 +85,25 @@ async function remove(a) {
 }
 async function toggleActive(a) {
   try {
-    await api.put(`/api/admin/assignments/${a._id}`, { ...a, test: a.test?._id || null, mapWork: a.mapWork?._id || null, targets: { grades: a.targets.grades, students: a.targets.students.map((s) => s._id) }, active: !a.active });
+    await api.put(`/api/admin/assignments/${a._id}`, { ...a, test: a.test?._id || null, mapWork: a.mapWork?._id || null, targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) }, active: !a.active });
     await load();
   } catch (e) { notifyError(e); }
 }
 
 const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || "—";
 const done = (a) => (a.stats.submitted || 0) + (a.stats.checked || 0) + (a.stats.returned || 0);
-const targetLabel = (a) => [
-  ...a.targets.grades.map((g) => `${g} клас`),
-  ...(a.targets.students.length ? [`учні: ${a.targets.students.slice(0, 3).map((s) => s.name).join(", ")}${a.targets.students.length > 3 ? ` +${a.targets.students.length - 3}` : ""}`] : [])
-].join("; ");
+// «Ліцей №3: 7 кл., 8-А; учні: …» (назва школи — лише якщо шкіл кілька).
+const targetLabel = (a) => {
+  const bySchool = new Map();
+  a.targets.classes.filter((c) => c.school).forEach((c) => {
+    const key = c.school.name;
+    if (!bySchool.has(key)) bySchool.set(key, []);
+    bySchool.get(key).push(c.letter ? classLabel(c.grade, c.letter) : `${c.grade} кл.`);
+  });
+  const parts = [...bySchool].map(([name, list]) => (schools.value.length > 1 ? `${name}: ${list.join(", ")}` : list.join(", ")));
+  if (a.targets.students.length) parts.push(`учні: ${a.targets.students.slice(0, 3).map((s) => s.name).join(", ")}${a.targets.students.length > 3 ? ` +${a.targets.students.length - 3}` : ""}`);
+  return parts.join("; ");
+};
 </script>
 
 <template>
@@ -97,7 +112,8 @@ const targetLabel = (a) => [
     <button class="btn btn-primary" type="button" @click="edit()"><Icon name="send" :size="18" /> Видати завдання</button>
   </div>
   <div class="toolbar-filters mt">
-    <label class="field"><span>Тип</span><select v-model="filters.kind" @change="load"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option></select></label>
+    <label v-if="mapsAllowed" class="field"><span>Тип</span><select v-model="filters.kind" @change="load"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option></select></label>
+    <label v-if="schools.length > 1" class="field"><span>Школа</span><select v-model="filters.school" @change="load"><option value="">Усі</option><option v-for="x in schools" :key="x._id" :value="x._id">{{ x.name }}</option></select></label>
     <label class="field"><span>Клас</span><select v-model="filters.grade" @change="load"><option value="">Усі</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select></label>
   </div>
   <div v-if="!list.length" class="card empty">Завдань ще не видано.</div>
@@ -108,6 +124,7 @@ const targetLabel = (a) => [
         <tr v-for="a in list" :key="a._id" class="clickable" :style="{ opacity: a.active ? 1 : .55 }" @click="router.push(`/admin/results?assignment=${a._id}`)">
           <td>
             <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "test" ? "тест" : "карта" }}</span>
+            <span v-if="!subject" class="subject-badge" :class="a.subject" :title="SUBJECTS[a.subject]">{{ SUBJECT_SHORT[a.subject] }}</span>
             <b> {{ titleOf(a) }}</b>
             <div v-if="a.kind === 'map'" class="muted small">{{ MAPS[a.mapWork?.baseMap]?.title }}</div>
             <div v-if="!a.active" class="muted small">приховано від учнів</div>
@@ -128,13 +145,13 @@ const targetLabel = (a) => [
 
   <Modal v-if="editing" :title="editing._id ? 'Редагування завдання' : 'Видати завдання'" wide @close="editing = null">
     <form id="assignment-form" class="stack" @submit.prevent="save">
-      <div class="chips">
+      <div v-if="mapsAllowed || editing.kind === 'map'" class="chips">
         <button type="button" class="chip" :aria-pressed="editing.kind === 'test'" @click="editing.kind = 'test'"><Icon name="quiz" :size="16" /> Тест</button>
         <button type="button" class="chip" :aria-pressed="editing.kind === 'map'" @click="editing.kind = 'map'"><Icon name="map" :size="16" /> Контурна карта</button>
       </div>
       <label v-if="editing.kind === 'test'" class="field"><span>Тест</span>
-        <select v-model="editing.test" required><option :value="null" disabled>Оберіть тест…</option><option v-for="t in tests" :key="t._id" :value="t._id">{{ t.title }}{{ t.grade ? ` (${t.grade} кл.)` : "" }} — {{ t.questionCount }} зап.</option></select>
-        <p v-if="!tests.length" class="hint">Спершу <RouterLink to="/admin/tests/new">створіть тест</RouterLink>.</p>
+        <select v-model="editing.test" required><option :value="null" disabled>Оберіть тест…</option><option v-for="t in testOptions" :key="t._id" :value="t._id">{{ !subject ? `[${SUBJECT_SHORT[t.subject || "geography"]}] ` : "" }}{{ t.title }}{{ t.grade ? ` (${t.grade} кл.)` : "" }} — {{ t.questionCount }} зап.</option></select>
+        <p v-if="!testOptions.length" class="hint">Спершу <RouterLink to="/admin/tests/new">створіть тест</RouterLink>.</p>
       </label>
       <label v-else class="field"><span>Контурна карта</span>
         <select v-model="editing.mapWork" required><option :value="null" disabled>Оберіть практичну роботу…</option><option v-for="m in mapWorks" :key="m._id" :value="m._id">{{ m.title }} — {{ MAPS[m.baseMap]?.title }}</option></select>

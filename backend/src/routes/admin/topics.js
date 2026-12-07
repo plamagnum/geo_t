@@ -2,12 +2,13 @@ import { Router } from "express";
 import { z } from "zod";
 import { Topic, Question, Test, MapWork } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
-import { grade } from "./common.js";
+import { grade, subject, subjectFilter } from "./common.js";
 
 const router = Router();
 const schema = z.object({
   title: z.string().trim().min(1, "назва обов'язкова").max(200),
   grade,
+  subject,
   practical: z.boolean().optional().default(false),
   description: z.string().max(2000).optional().default("")
 });
@@ -15,8 +16,9 @@ const schema = z.object({
 router.get("/", ah(async (req, res) => {
   const filter = {};
   if (req.query.grade) filter.grade = Number(req.query.grade);
+  if (subjectFilter(req.query.subject)) filter.subject = req.query.subject;
   if (req.query.practical) filter.practical = req.query.practical === "true";
-  const topics = await Topic.find(filter).sort({ grade: 1, title: 1 }).lean();
+  const topics = await Topic.find(filter).sort({ subject: 1, grade: 1, title: 1 }).lean();
   const counts = await Question.aggregate([{ $group: { _id: "$topic", n: { $sum: 1 } } }]);
   const byId = new Map(counts.map((c) => [String(c._id), c.n]));
   res.json({ topics: topics.map((t) => ({ ...t, questionCount: byId.get(String(t._id)) || 0 })) });

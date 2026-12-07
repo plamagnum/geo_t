@@ -79,7 +79,7 @@ async function submit() {
   clearTimeout(timer);
   pending = null;
   try {
-    const image = editor.value.imageDataUrl({ header: `${info.value.mapWork.title}`, footer: `${auth.user.name}, ${auth.user.grade} клас` });
+    const image = editor.value.imageDataUrl({ header: `${info.value.mapWork.title}`, footer: `${auth.user.name}, ${auth.user.grade}${auth.user.classLetter ? `-${auth.user.classLetter}` : ""} клас` });
     const res = await api.post(`/api/student/assignments/${route.params.id}/map/submit`, { objects, image });
     info.value = res;
     localStorage.removeItem(backupKey.value);

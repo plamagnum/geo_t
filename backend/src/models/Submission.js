@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { SUBJECTS } from "../config.js";
 
 const itemSchema = new mongoose.Schema({
   question: { type: mongoose.Schema.Types.ObjectId, ref: "Question" },
@@ -13,7 +14,11 @@ const submissionSchema = new mongoose.Schema({
   assignment: { type: mongoose.Schema.Types.ObjectId, ref: "Assignment", required: true, index: true },
   kind: { type: String, enum: ["test", "map"], required: true, index: true },
   student: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  // Знімок даних учня на момент роботи (для фільтрів, навіть якщо учня переведуть).
+  school: { type: mongoose.Schema.Types.ObjectId, ref: "School", default: null, index: true },
   grade: { type: Number, index: true },
+  classLetter: { type: String, default: "" },
+  subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
   attempt: { type: Number, default: 1 },
   // in_progress → submitted → checked; returned — повернено на доопрацювання.
   status: { type: String, enum: ["in_progress", "submitted", "checked", "returned"], default: "in_progress", index: true },

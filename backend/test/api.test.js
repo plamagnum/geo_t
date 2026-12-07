@@ -1,15 +1,20 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import request from "supertest";
-import { setup, teardown, agentFor, registerStudent, PNG_1PX } from "./helpers.js";
-import { Submission } from "../src/models/index.js";
+import { setup, teardown, agentFor, registerStudent, defaultSchool, PNG_1PX } from "./helpers.js";
+import { Submission, User, Assignment, School } from "../src/models/index.js";
+import { migrate } from "../src/seed.js";
 
 let app;
 let admin;
+let school;
 before(async () => {
   app = await setup();
   admin = await agentFor(app, "admin", "admin12345");
+  school = String((await defaultSchool())._id);
 });
+// Ціла паралель першої школи.
+const grades = (...list) => ({ classes: list.map((grade) => ({ school, grade })) });
 after(teardown);
 
 const QUESTIONS = {
@@ -22,13 +27,20 @@ const QUESTIONS = {
   ]
 };
 
-test("реєстрація: клас 6–9, унікальний логін, ролі", async () => {
-  const bad = await request(app).post("/api/auth/register").send({ name: "Іван Петренко", login: "ivan", password: "secret12", grade: 5 });
+test("реєстрація: код школи, клас 5–11, буква, унікальний логін, ролі", async () => {
+  const { code } = await defaultSchool();
+  const bad = await request(app).post("/api/auth/register").send({ name: "Іван Петренко", login: "ivan", password: "secret12", grade: 4, code });
   assert.equal(bad.status, 400);
-  const { agent, user } = await registerStudent(app, "ivan", 7);
+  const noCode = await request(app).post("/api/auth/register").send({ name: "Іван Петренко", login: "ivan", password: "secret12", grade: 7, code: "NOPE42" });
+  assert.equal(noCode.status, 404);
+  const check = await request(app).get(`/api/auth/school?code=${code.toLowerCase()}`);
+  assert.equal(check.body.school.name, "Моя школа");
+  const { agent, user } = await registerStudent(app, "ivan", 7, { classLetter: " а " });
   assert.equal(user.role, "student");
   assert.equal(user.grade, 7);
-  const dup = await request(app).post("/api/auth/register").send({ name: "Інший Іван", login: "IVAN", password: "secret12", grade: 7 });
+  assert.equal(user.classLetter, "А");
+  assert.equal(user.schoolName, "Моя школа");
+  const dup = await request(app).post("/api/auth/register").send({ name: "Інший Іван", login: "IVAN", password: "secret12", grade: 7, code });
   assert.equal(dup.status, 409);
   assert.equal((await agent.get("/api/admin/stats")).status, 403);
   assert.equal((await request(app).get("/api/student/assignments")).status, 401);
@@ -70,7 +82,7 @@ async function makeTestAssignment(settings, targets) {
 test("тест: видимість за класом, приховані відповіді, підрахунок, ліміт спроб", async () => {
   const { agent: student } = await registerStudent(app, "olena", 7);
   const { agent: other } = await registerStudent(app, "taras", 8);
-  const { assignment, questions } = await makeTestAssignment({ timerMode: "total", timerMinutes: 5, showResults: "full", maxAttempts: 1 }, { grades: [7] });
+  const { assignment, questions } = await makeTestAssignment({ timerMode: "total", timerMinutes: 5, showResults: "full", maxAttempts: 1 }, grades(7));
 
   assert.equal((await other.get("/api/student/assignments")).body.assignments.length, 0);
   const list = await student.get("/api/student/assignments");
@@ -118,7 +130,7 @@ test("тест: видимість за класом, приховані від�
 
 test("тест: прострочений таймер завершує спробу автоматично", async () => {
   const { agent: student, user } = await registerStudent(app, "petro", 9);
-  const { assignment } = await makeTestAssignment({ timerMode: "total", timerMinutes: 1 }, { grades: [], students: [user.id] });
+  const { assignment } = await makeTestAssignment({ timerMode: "total", timerMinutes: 1 }, { students: [user.id] });
   const start = await student.post(`/api/student/assignments/${assignment._id}/start`);
   assert.equal(start.status, 200, start.text);
   await Submission.updateOne({ _id: start.body.attempt.id }, { $set: { deadlineAt: new Date(Date.now() - 60_000) } });
@@ -156,7 +168,7 @@ test("контурна карта: чернетка, здача з зображ�
   const bad = await admin.post("/api/admin/mapworks").send({ title: "x", baseMap: "mars" });
   assert.equal(bad.status, 400);
   const dueAt = new Date(Date.now() - 1000).toISOString();
-  const a = await admin.post("/api/admin/assignments").send({ kind: "map", mapWork: mw.body.mapWork._id, targets: { grades: [8] }, availableFrom: new Date(Date.now() - 5000).toISOString(), dueAt, allowLate: true });
+  const a = await admin.post("/api/admin/assignments").send({ kind: "map", mapWork: mw.body.mapWork._id, targets: grades(8), availableFrom: new Date(Date.now() - 5000).toISOString(), dueAt, allowLate: true });
   assert.equal(a.status, 201, a.text);
   const id = a.body.assignment._id;
 
@@ -221,4 +233,80 @@ test("парсер: створення завдання та імпорт рез
   assert.equal(imp.status, 201, imp.text);
   const after = await admin.get(`/api/admin/parser/jobs/${doc._id}`);
   assert.equal(after.body.job.items[0].imported, true);
+});
+
+test("школи, класи з буквами, предмети", async () => {
+  const created = await admin.post("/api/admin/schools").send({ name: "Ліцей №3" });
+  assert.equal(created.status, 201, created.text);
+  const lyceum = created.body.school;
+  assert.match(lyceum.code, /^[A-Z0-9]{6}$/);
+  const dupCode = await admin.post("/api/admin/schools").send({ name: "Інша", code: lyceum.code });
+  assert.equal(dupCode.status, 409);
+
+  const { agent: a7a } = await registerStudent(app, "lyc7a", 7, { code: lyceum.code, classLetter: "А" });
+  const { agent: a7b } = await registerStudent(app, "lyc7b", 7, { code: lyceum.code, classLetter: "Б" });
+  const { agent: home7 } = await registerStudent(app, "home7", 7);
+
+  // Тест з інформатики лише для 7-А ліцею.
+  const q = await admin.post("/api/admin/questions").send({ text: "Що виведе print(2 + 2)?", options: [{ text: "4", correct: true }, { text: "22" }], subject: "informatics" });
+  assert.equal(q.status, 201, q.text);
+  assert.equal(q.body.question.subject, "informatics");
+  const t = await admin.post("/api/admin/tests").send({ title: "Python: вступ", subject: "informatics", questions: [q.body.question._id] });
+  const a = await admin.post("/api/admin/assignments").send({ kind: "test", test: t.body.test._id, targets: { classes: [{ school: lyceum._id, grade: 7, letter: "а" }] } });
+  assert.equal(a.status, 201, a.text);
+  assert.equal(a.body.assignment.subject, "informatics");
+  assert.equal(a.body.assignment.targets.classes[0].letter, "А");
+  assert.equal((await a7a.get("/api/student/assignments")).body.assignments.length, 1);
+  assert.equal((await a7b.get("/api/student/assignments")).body.assignments.length, 0);
+  assert.equal((await home7.get("/api/student/assignments")).body.assignments.filter((x) => x.subject === "informatics").length, 0);
+
+  const list = await admin.get(`/api/admin/assignments?subject=informatics&school=${lyceum._id}`);
+  assert.equal(list.body.assignments.length, 1);
+  assert.equal(list.body.assignments[0].audience, 1);
+  assert.equal((await admin.get("/api/admin/questions?subject=informatics")).body.total, 1);
+
+  const start = await a7a.post(`/api/student/assignments/${a.body.assignment._id}/start`);
+  await a7a.post(`/api/student/attempts/${start.body.attempt.id}/submit`);
+  const subs = await admin.get(`/api/admin/submissions?school=${lyceum._id}&letter=а&subject=informatics`);
+  assert.equal(subs.body.total, 1);
+  assert.equal(subs.body.submissions[0].schoolName, "Ліцей №3");
+  assert.equal(subs.body.submissions[0].classLetter, "А");
+
+  const schools = await admin.get("/api/admin/schools");
+  const info = schools.body.schools.find((s) => s._id === lyceum._id);
+  assert.equal(info.students, 2);
+  assert.deepEqual(info.classes.map((c) => `${c.grade}${c.letter}`), ["7А", "7Б"]);
+  assert.equal((await admin.delete(`/api/admin/schools/${lyceum._id}`)).status, 409);
+
+  // Закрита реєстрація.
+  await admin.put(`/api/admin/schools/${lyceum._id}`).send({ name: "Ліцей №3", registrationOpen: false });
+  const closed = await request(app).post("/api/auth/register").send({ name: "Пізній Учень", login: "late1", password: "secret12", grade: 7, code: lyceum.code });
+  assert.equal(closed.status, 403);
+});
+
+test("переведення в наступний клас у межах школи", async () => {
+  const other = (await admin.post("/api/admin/schools").send({ name: "Гімназія" })).body.school;
+  await registerStudent(app, "grad11", 11, { code: other.code });
+  const { user: kid } = await registerStudent(app, "kid5", 5, { code: other.code, classLetter: "В" });
+  const before = await User.countDocuments({ school: { $ne: other._id }, role: "student", grade: 7 });
+  const res = await admin.post("/api/admin/students/promote").send({ school: other._id });
+  assert.deepEqual(res.body, { promoted: 1, graduated: 1 });
+  const moved = await User.findById(kid.id);
+  assert.equal(moved.grade, 6);
+  assert.equal(moved.classLetter, "В");
+  assert.equal((await User.findOne({ login: "grad11" })).active, false);
+  assert.equal(await User.countDocuments({ school: { $ne: other._id }, role: "student", grade: 7 }), before);
+});
+
+test("міграція старих даних: класи без шкіл, завдання з targets.grades", async () => {
+  const first = await defaultSchool();
+  const legacyUser = await User.collection.insertOne({ name: "Старий Учень", login: "legacy", passwordHash: "x", role: "student", grade: 9, active: true });
+  const legacy = await Assignment.collection.insertOne({ kind: "map", targets: { grades: [9], students: [] }, active: true, availableFrom: new Date() });
+  await migrate();
+  const a = await Assignment.findById(legacy.insertedId).lean();
+  assert.equal(a.targets.grades, undefined);
+  assert.deepEqual(a.targets.classes.map((c) => [String(c.school), c.grade, c.letter]), [[String(first._id), 9, ""]]);
+  assert.equal(a.subject, "geography");
+  assert.equal(String((await User.findById(legacyUser.insertedId)).school), String(first._id));
+  assert.equal(await School.countDocuments({ name: "Моя школа" }), 1);
 });

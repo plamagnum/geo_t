@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { Test, Assignment, Question } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
-import { grade, optionalId, objectId } from "./common.js";
+import { grade, optionalId, objectId, subject, subjectFilter } from "./common.js";
 
 const router = Router();
 const schema = z.object({
@@ -10,6 +10,7 @@ const schema = z.object({
   description: z.string().max(3000).optional().default(""),
   topic: optionalId,
   grade,
+  subject,
   questions: z.array(objectId).max(500).default([]),
   settings: z.object({
     timerMode: z.enum(["off", "total", "perQuestion"]).default("off"),
@@ -25,6 +26,7 @@ const schema = z.object({
 router.get("/", ah(async (req, res) => {
   const filter = {};
   if (req.query.grade) filter.grade = Number(req.query.grade);
+  if (subjectFilter(req.query.subject)) filter.subject = req.query.subject;
   if (req.query.topic) filter.topic = req.query.topic;
   const tests = await Test.find(filter).populate("topic", "title").sort({ createdAt: -1 }).lean();
   res.json({ tests: tests.map((t) => ({ ...t, questionCount: t.questions.length })) });

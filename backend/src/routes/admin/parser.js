@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ParseJob, Question, Test } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { normalizeQuestion } from "../../services/questionImport.js";
-import { grade, optionalId } from "./common.js";
+import { grade, optionalId, subject } from "./common.js";
 
 const router = Router();
 
@@ -83,10 +83,11 @@ router.delete("/jobs/:id", ah(async (req, res) => {
 
 // Імпорт обраних (і, можливо, відредагованих) результатів у банк запитань.
 router.post("/jobs/:id/import", express.json({ limit: "6mb" }), ah(async (req, res) => {
-  const { items, topic, grade: g, testTitle } = parse(z.object({
+  const { items, topic, grade: g, subject: subj, testTitle } = parse(z.object({
     items: z.array(z.object({ itemId: z.string(), question: z.record(z.string(), z.unknown()) })).min(1).max(2000),
     topic: optionalId,
     grade,
+    subject,
     testTitle: z.string().trim().max(200).optional()
   }), req.body);
   const job = await ParseJob.findById(req.params.id);
@@ -94,7 +95,7 @@ router.post("/jobs/:id/import", express.json({ limit: "6mb" }), ah(async (req, r
   const docs = items.map(({ question }, i) => {
     const q = normalizeQuestion(question, i);
     const item = job.items.id(items[i].itemId);
-    return { text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic: topic ?? job.topic, grade: g ?? job.grade, source: { url: item?.sourceUrl || "", job: job._id } };
+    return { text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic: topic ?? job.topic, grade: g ?? job.grade, subject: subj, source: { url: item?.sourceUrl || "", job: job._id } };
   });
   const created = await Question.insertMany(docs);
   items.forEach(({ itemId }) => {
@@ -102,7 +103,7 @@ router.post("/jobs/:id/import", express.json({ limit: "6mb" }), ah(async (req, r
     if (item) item.imported = true;
   });
   await job.save();
-  const test = testTitle ? await Test.create({ title: testTitle, topic: topic ?? job.topic, grade: g ?? job.grade, questions: created.map((q) => q._id) }) : null;
+  const test = testTitle ? await Test.create({ title: testTitle, topic: topic ?? job.topic, grade: g ?? job.grade, subject: subj, questions: created.map((q) => q._id) }) : null;
   res.status(201).json({ count: created.length, test });
 }));
 

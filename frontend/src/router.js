@@ -34,6 +34,7 @@ const routes = [
       { path: "maps", component: () => import("./views/admin/MapWorks.vue"), meta: { title: "Контурні карти" } },
       { path: "topics", component: () => import("./views/admin/Topics.vue"), meta: { title: "Теми" } },
       { path: "students", component: () => import("./views/admin/Students.vue"), meta: { title: "Учні" } },
+      { path: "schools", component: () => import("./views/admin/Schools.vue"), meta: { title: "Школи й класи" } },
       { path: "parser", component: () => import("./views/admin/Parser.vue"), meta: { title: "Парсер запитань" } },
       { path: "parser/:id", component: () => import("./views/admin/ParserJob.vue"), meta: { title: "Результати парсингу" } },
       { path: "profile", component: () => import("./views/Profile.vue"), meta: { title: "Профіль" } }
@@ -58,7 +59,7 @@ router.beforeEach(async (to) => {
 });
 
 router.afterEach((to) => {
-  document.title = `${to.meta.title ? `${to.meta.title} · ` : ""}Географія`;
+  document.title = `${to.meta.title ? `${to.meta.title} · ` : ""}Уроки`;
 });
 
 window.addEventListener("auth:expired", () => {

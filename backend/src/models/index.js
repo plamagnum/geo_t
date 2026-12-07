@@ -1,4 +1,5 @@
 export { User } from "./User.js";
+export { School } from "./School.js";
 export { Topic } from "./Topic.js";
 export { Question } from "./Question.js";
 export { Test } from "./Test.js";

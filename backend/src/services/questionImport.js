@@ -12,7 +12,7 @@ const optionInput = z.union([
   })
 ]);
 
-const gradeInput = z.coerce.number().int().refine((g) => GRADES.includes(g), "клас має бути від 6 до 9").nullable().optional();
+const gradeInput = z.coerce.number().int().refine((g) => GRADES.includes(g), `клас має бути від ${GRADES[0]} до ${GRADES.at(-1)}`).nullable().optional();
 
 export const questionInput = z.object({
   text: z.string().trim().min(1, "текст запитання обов'язковий").max(5000),

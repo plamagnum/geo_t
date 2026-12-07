@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, loadTopics, topics, topicTitle } from "../../lookups.js";
+import { GRADES, SUBJECTS, defaultSubject, loadTopics, topicsFor, topicTitle } from "../../lookups.js";
 import { dateTime } from "../../format.js";
 import Lightbox from "../../components/Lightbox.vue";
 import Icon from "../../components/Icon.vue";
@@ -13,7 +13,7 @@ const router = useRouter();
 const job = ref(null);
 const items = ref([]);
 const selected = ref([]);
-const target = ref({ topic: null, grade: null, testTitle: "" });
+const target = ref({ subject: defaultSubject(), topic: null, grade: null, testTitle: "" });
 const busy = ref(false);
 const zoom = ref("");
 const onlyMissing = ref(false);
@@ -66,6 +66,7 @@ async function importSelected() {
   try {
     const res = await api.post(`/api/admin/parser/jobs/${job.value._id}/import`, {
       items: chosen.map((i) => ({ itemId: i._id, question: { text: i.text, image: i.image || "", type: i.options.filter((o) => o.correct).length > 1 ? "multiple" : i.type, options: i.options, explanation: i.explanation || "" } })),
+      subject: target.value.subject,
       topic: target.value.topic,
       grade: target.value.grade,
       testTitle: target.value.testTitle || undefined
@@ -99,7 +100,8 @@ async function retry() {
     <template v-if="items.length">
       <div class="card mt">
         <div class="grid grid-4" style="align-items: end">
-          <label class="field"><span>Тема</span><select v-model="target.topic"><option :value="null">—</option><option v-for="t in topics" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select></label>
+          <label class="field"><span>Предмет</span><select v-model="target.subject" @change="target.topic = null"><option v-for="(title, key) in SUBJECTS" :key="key" :value="key">{{ title }}</option></select></label>
+          <label class="field"><span>Тема</span><select v-model="target.topic"><option :value="null">—</option><option v-for="t in topicsFor(target.subject)" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select></label>
           <label class="field"><span>Клас</span><select v-model="target.grade"><option :value="null">—</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select></label>
           <label class="field"><span>Одразу створити тест</span><input v-model="target.testTitle" type="text" placeholder="назва (необов’язково)"></label>
           <button class="btn btn-primary" type="button" :disabled="busy || !selected.length" @click="importSelected"><Icon name="upload" :size="18" /> Імпортувати ({{ selected.length }})</button>

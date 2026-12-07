@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, loadTopics, topics, topicTitle } from "../../lookups.js";
+import { GRADES, SUBJECTS, defaultSubject, loadTopics, topics, topicsFor, topicTitle } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
 import QuestionForm, { blankQuestion } from "../../components/QuestionForm.vue";
 import Icon from "../../components/Icon.vue";
@@ -18,7 +18,7 @@ const pick = reactive({ q: "", topic: "", grade: "", list: [], total: 0 });
 const newQuestion = ref(null);
 
 const defaults = () => ({
-  title: "", description: "", topic: null, grade: null,
+  title: "", description: "", topic: null, grade: null, subject: defaultSubject(),
   settings: { timerMode: "off", timerMinutes: 20, timerSeconds: 60, shuffleQuestions: true, shuffleOptions: true, showResults: "score", maxAttempts: 1 }
 });
 
@@ -45,13 +45,13 @@ onMounted(async () => {
 
 async function search() {
   try {
-    const res = await api.get("/api/admin/questions", { q: pick.q, topic: pick.topic, grade: pick.grade, limit: 100 });
+    const res = await api.get("/api/admin/questions", { q: pick.q, topic: pick.topic, grade: pick.grade, subject: test.value?.subject, limit: 100 });
     pick.list = res.questions;
     pick.total = res.total;
   } catch (e) { notifyError(e); }
 }
 let t = 0;
-watch(() => [pick.q, pick.topic, pick.grade], () => { clearTimeout(t); t = setTimeout(search, 300); });
+watch(() => [pick.q, pick.topic, pick.grade, test.value?.subject], () => { clearTimeout(t); t = setTimeout(search, 300); });
 
 const chosenIds = computed(() => new Set(chosen.value.map((q) => q._id)));
 function toggle(q) {
@@ -71,7 +71,7 @@ async function save() {
   if (!test.value.title.trim()) return notifyError(new Error("Вкажіть назву тесту"));
   busy.value = true;
   try {
-    const body = { title: test.value.title, description: test.value.description, topic: test.value.topic, grade: test.value.grade, settings: test.value.settings, questions: chosen.value.map((q) => q._id) };
+    const body = { title: test.value.title, description: test.value.description, topic: test.value.topic, grade: test.value.grade, subject: test.value.subject, settings: test.value.settings, questions: chosen.value.map((q) => q._id) };
     if (isNew.value) {
       const res = await api.post("/api/admin/tests", body);
       notify("Тест створено");
@@ -89,7 +89,7 @@ async function save() {
 }
 
 function addNew() {
-  newQuestion.value = blankQuestion({ topic: test.value.topic, grade: test.value.grade });
+  newQuestion.value = blankQuestion({ topic: test.value.topic, grade: test.value.grade, subject: test.value.subject });
 }
 async function saveNew() {
   try {
@@ -121,8 +121,9 @@ async function saveNew() {
         <h3>Основне</h3>
         <label class="field"><span>Назва</span><input v-model="test.title" type="text" maxlength="200" required></label>
         <label class="field"><span>Опис для учнів</span><textarea v-model="test.description" rows="2" maxlength="3000" /></label>
-        <div class="grid grid-2">
-          <label class="field"><span>Тема</span><select v-model="test.topic"><option :value="null">—</option><option v-for="x in topics" :key="x._id" :value="x._id">{{ topicTitle(x) }}</option></select></label>
+        <div class="grid grid-3">
+          <label class="field"><span>Предмет</span><select v-model="test.subject"><option v-for="(title, key) in SUBJECTS" :key="key" :value="key">{{ title }}</option></select></label>
+          <label class="field"><span>Тема</span><select v-model="test.topic"><option :value="null">—</option><option v-for="x in topicsFor(test.subject)" :key="x._id" :value="x._id">{{ topicTitle(x) }}</option></select></label>
           <label class="field"><span>Клас</span><select v-model="test.grade"><option :value="null">—</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select></label>
         </div>
       </div>
@@ -171,7 +172,7 @@ async function saveNew() {
         <div class="row between"><h3 class="mb0">Банк запитань</h3><button class="btn btn-sm" type="button" :disabled="!pick.list.length" @click="addAll">Додати всі знайдені</button></div>
         <div class="toolbar-filters mt">
           <input v-model="pick.q" type="search" placeholder="Пошук…" aria-label="Пошук">
-          <select v-model="pick.topic" aria-label="Тема"><option value="">Усі теми</option><option v-for="x in topics" :key="x._id" :value="x._id">{{ topicTitle(x) }}</option></select>
+          <select v-model="pick.topic" aria-label="Тема"><option value="">Усі теми</option><option v-for="x in topicsFor(test.subject)" :key="x._id" :value="x._id">{{ topicTitle(x) }}</option></select>
           <select v-model="pick.grade" aria-label="Клас"><option value="">Усі класи</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} кл.</option></select>
         </div>
         <div class="pick-list">

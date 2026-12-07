@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, loadTopics, topics, topicTitle } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadTopics, topicsFor, topicTitle } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
 import QuestionForm, { blankQuestion } from "../../components/QuestionForm.vue";
 import Icon from "../../components/Icon.vue";
@@ -17,13 +17,13 @@ const loading = ref(false);
 const selected = ref([]);
 const editing = ref(null);
 const busy = ref(false);
-const bulk = reactive({ topic: "", grade: "" });
+const bulk = reactive({ topic: "", grade: "", subject: "" });
 const bulkOpen = ref(false);
 
 async function load() {
   loading.value = true;
   try {
-    data.value = await api.get("/api/admin/questions", { ...filters, page: page.value, limit: 50 });
+    data.value = await api.get("/api/admin/questions", { ...filters, subject: subject.value, page: page.value, limit: 50 });
     selected.value = selected.value.filter((id) => data.value.questions.some((q) => q._id === id));
   } catch (e) {
     notifyError(e);
@@ -40,6 +40,7 @@ watch(() => ({ ...filters }), () => {
   }, 300);
 });
 watch(page, load);
+watch(subject, () => { filters.topic = ""; page.value = 1; load(); });
 onMounted(async () => {
   await loadTopics().catch(notifyError);
   await load();
@@ -57,7 +58,7 @@ const allChecked = computed({
 
 function edit(q) {
   if (q) {
-    editing.value = { _id: q._id, text: q.text, image: q.image, type: q.type, options: q.options.map((o) => ({ ...o })), explanation: q.explanation, points: q.points, topic: q.topic?._id || null, grade: q.grade };
+    editing.value = { _id: q._id, text: q.text, image: q.image, type: q.type, options: q.options.map((o) => ({ ...o })), explanation: q.explanation, points: q.points, topic: q.topic?._id || null, grade: q.grade, subject: q.subject || "geography" };
   } else {
     editing.value = blankQuestion({ topic: filters.topic && filters.topic !== "none" ? filters.topic : null, grade: filters.grade ? Number(filters.grade) : null });
   }
@@ -71,7 +72,7 @@ async function save(andNew = false) {
     if (_id) await api.put(`/api/admin/questions/${_id}`, body);
     else await api.post("/api/admin/questions", body);
     notify("Запитання збережено");
-    editing.value = andNew ? blankQuestion({ topic: body.topic, grade: body.grade, type: body.type }) : null;
+    editing.value = andNew ? blankQuestion({ topic: body.topic, grade: body.grade, type: body.type, subject: body.subject }) : null;
     await load();
   } catch (e) {
     notifyError(e);
@@ -106,7 +107,8 @@ async function bulkUpdate() {
   const body = { ids: selected.value };
   if (bulk.topic) body.topic = bulk.topic === "none" ? null : bulk.topic;
   if (bulk.grade) body.grade = bulk.grade === "none" ? null : Number(bulk.grade);
-  if (!("topic" in body) && !("grade" in body)) return;
+  if (bulk.subject) body.subject = bulk.subject;
+  if (!("topic" in body) && !("grade" in body) && !("subject" in body)) return;
   try {
     const res = await api.post("/api/admin/questions/bulk-update", body);
     notify(`Оновлено: ${res.updated}`);
@@ -124,7 +126,7 @@ function makeTest() {
 
 async function exportJson() {
   try {
-    const params = { ...filters };
+    const params = { ...filters, subject: subject.value };
     if (selected.value.length) params.ids = selected.value.join(",");
     const data = await api.get("/api/admin/questions/export", params);
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -152,7 +154,7 @@ async function exportJson() {
   <div class="toolbar-filters mt">
     <label class="field"><span>Пошук</span><input v-model="filters.q" type="search" placeholder="Текст запитання…"></label>
     <label class="field"><span>Тема</span>
-      <select v-model="filters.topic"><option value="">Усі теми</option><option value="none">Без теми</option><option v-for="t in topics" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
+      <select v-model="filters.topic"><option value="">Усі теми</option><option value="none">Без теми</option><option v-for="t in topicsFor(subject)" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
     </label>
     <label class="field"><span>Клас</span>
       <select v-model="filters.grade"><option value="">Усі</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select>
@@ -166,7 +168,7 @@ async function exportJson() {
     <b>Обрано: {{ selected.length }}</b>
     <span class="spacer" />
     <button class="btn btn-sm" type="button" @click="makeTest"><Icon name="list" :size="16" /> Створити тест</button>
-    <button class="btn btn-sm" type="button" @click="bulkOpen = true"><Icon name="edit" :size="16" /> Змінити тему/клас</button>
+    <button class="btn btn-sm" type="button" @click="bulkOpen = true"><Icon name="edit" :size="16" /> Змінити тему/предмет/клас</button>
     <button class="btn btn-sm btn-danger" type="button" @click="bulkDelete"><Icon name="trash" :size="16" /> Видалити</button>
   </div>
 
@@ -182,6 +184,7 @@ async function exportJson() {
             <div class="q-preview" style="cursor: pointer" @click="edit(q)">
               <div class="row" style="gap: 8px; flex-wrap: nowrap; align-items: flex-start">
                 <img v-if="q.image" :src="q.image" class="thumb-sm" alt="">
+                <span v-if="!subject" class="subject-badge" :class="q.subject" :title="SUBJECTS[q.subject]">{{ SUBJECT_SHORT[q.subject || "geography"] }}</span>
                 <b>{{ q.text }}</b>
               </div>
               <div class="opts"><span v-for="(o, i) in q.options" :key="i" :class="{ ok: o.correct }">{{ o.correct ? "✓" : "•" }} {{ o.text || "[зображення]" }}</span></div>
@@ -213,10 +216,13 @@ async function exportJson() {
     </template>
   </Modal>
 
-  <Modal v-if="bulkOpen" title="Змінити тему або клас" @close="bulkOpen = false">
+  <Modal v-if="bulkOpen" title="Змінити тему, предмет або клас" @close="bulkOpen = false">
     <div class="stack">
       <label class="field"><span>Тема</span>
-        <select v-model="bulk.topic"><option value="">не змінювати</option><option value="none">прибрати тему</option><option v-for="t in topics" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
+        <select v-model="bulk.topic"><option value="">не змінювати</option><option value="none">прибрати тему</option><option v-for="t in topicsFor(subject)" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
+      </label>
+      <label class="field"><span>Предмет</span>
+        <select v-model="bulk.subject"><option value="">не змінювати</option><option v-for="(title, key) in SUBJECTS" :key="key" :value="key">{{ title }}</option></select>
       </label>
       <label class="field"><span>Клас</span>
         <select v-model="bulk.grade"><option value="">не змінювати</option><option value="none">прибрати клас</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select>

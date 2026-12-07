@@ -5,6 +5,7 @@ import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
 import { dateTime, duration } from "../../format.js";
 import { MAPS } from "../../outline/maps.js";
+import { classLabel, SUBJECTS } from "../../lookups.js";
 import OutlineEditor from "../../components/OutlineEditor.vue";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
@@ -83,7 +84,7 @@ const orderedOptions = (item) => (item.optionOrder?.length ? item.optionOrder : 
       </div>
     </div>
     <p class="muted">
-      <b>{{ sub.student?.name }}</b> ({{ sub.grade }} клас, {{ sub.student?.login }}) · {{ sub.kind === "test" ? "тест" : "контурна карта" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
+      <b>{{ sub.student?.name }}</b> ({{ classLabel(sub.grade, sub.classLetter) }}<template v-if="sub.schoolName">, {{ sub.schoolName }}</template>, {{ sub.student?.login }}) · {{ SUBJECTS[sub.subject] }}, {{ sub.kind === "test" ? "тест" : "контурна карта" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
       · здано {{ dateTime(sub.submittedAt) }}<template v-if="sub.assignment?.dueAt"> (термін {{ dateTime(sub.assignment.dueAt) }})</template>
       <template v-if="sub.kind === 'test' && spent !== null"> · витрачено {{ duration(spent) }}</template>
     </p>
@@ -113,7 +114,7 @@ const orderedOptions = (item) => (item.optionOrder?.length ? item.optionOrder : 
 
         <!-- Контурна карта -->
         <template v-else>
-          <OutlineEditor :map-key="sub.mapWork?.baseMap || 'world'" :objects="sub.objects" read-only allow-answers :export-name="`${sub.student?.name}, ${sub.grade} клас`" />
+          <OutlineEditor :map-key="sub.mapWork?.baseMap || 'world'" :objects="sub.objects" read-only allow-answers :export-name="`${sub.student?.name}, ${classLabel(sub.grade, sub.classLetter)} клас`" />
           <p v-if="sub.mapImage" class="small"><a :href="sub.mapImage" target="_blank" rel="noopener">Відкрити знімок, надісланий учнем</a></p>
         </template>
       </div>

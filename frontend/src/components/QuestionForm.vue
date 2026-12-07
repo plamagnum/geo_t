@@ -2,9 +2,9 @@
 import { computed } from "vue";
 import ImageInput from "./ImageInput.vue";
 import Icon from "./Icon.vue";
-import { GRADES, topics, topicTitle } from "../lookups.js";
+import { GRADES, SUBJECTS, topicsFor, topicTitle } from "../lookups.js";
 
-// v-model — об'єкт запитання { text, image, type, options[], explanation, points, topic, grade }.
+// v-model — об'єкт запитання { text, image, type, options[], explanation, points, topic, grade, subject }.
 const q = defineModel({ type: Object, required: true });
 
 const correctCount = computed(() => q.value.options.filter((o) => o.correct).length);
@@ -30,8 +30,10 @@ function move(i, d) {
 </script>
 
 <script>
+import { defaultSubject } from "../lookups.js";
+
 export function blankQuestion(extra = {}) {
-  return { text: "", image: "", type: "single", options: [{ text: "", image: "", correct: true }, { text: "", image: "", correct: false }, { text: "", image: "", correct: false }, { text: "", image: "", correct: false }], explanation: "", points: 1, topic: null, grade: null, ...extra };
+  return { subject: defaultSubject(), text: "", image: "", type: "single", options: [{ text: "", image: "", correct: true }, { text: "", image: "", correct: false }, { text: "", image: "", correct: false }, { text: "", image: "", correct: false }], explanation: "", points: 1, topic: null, grade: null, ...extra };
 }
 </script>
 
@@ -64,9 +66,12 @@ export function blankQuestion(extra = {}) {
       <p v-if="!correctCount" class="hint error-text">Позначте хоча б одну правильну відповідь.</p>
     </div>
     <label class="field"><span>Пояснення (показується учням у розборі)</span><textarea v-model="q.explanation" rows="2" maxlength="5000" /></label>
-    <div class="grid grid-3">
+    <div class="grid grid-4">
+      <label class="field"><span>Предмет</span>
+        <select v-model="q.subject"><option v-for="(title, key) in SUBJECTS" :key="key" :value="key">{{ title }}</option></select>
+      </label>
       <label class="field"><span>Тема</span>
-        <select v-model="q.topic"><option :value="null">— без теми —</option><option v-for="t in topics" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
+        <select v-model="q.topic"><option :value="null">— без теми —</option><option v-for="t in topicsFor(q.subject)" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
       </label>
       <label class="field"><span>Клас</span>
         <select v-model="q.grade"><option :value="null">—</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select>

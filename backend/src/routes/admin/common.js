@@ -1,11 +1,14 @@
 import { z } from "zod";
 import mongoose from "mongoose";
-import { GRADES } from "../../config.js";
+import { GRADES, SUBJECTS } from "../../config.js";
 
 export const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), "некоректний ідентифікатор");
 export const optionalId = z.union([objectId, z.literal(""), z.null()]).optional().transform((v) => v || null);
-export const grade = z.union([z.coerce.number().int().refine((g) => GRADES.includes(g), "клас має бути від 6 до 9"), z.literal(""), z.null()])
+export const grade = z.union([z.coerce.number().int().refine((g) => GRADES.includes(g), `клас має бути від ${GRADES[0]} до ${GRADES.at(-1)}`), z.literal(""), z.null()])
   .optional().transform((v) => (v === "" || v === undefined ? null : v));
+export const subject = z.enum(SUBJECTS).optional().default("geography");
+// Значення фільтра «предмет» із запиту (порожньо — усі).
+export const subjectFilter = (value) => (SUBJECTS.includes(value) ? value : undefined);
 export const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function pageParams(query, maxLimit = 200) {

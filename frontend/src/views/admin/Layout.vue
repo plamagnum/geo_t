@@ -1,9 +1,10 @@
 <script setup>
-import { ref, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { auth, logout } from "../../store.js";
 import Icon from "../../components/Icon.vue";
+import { subject, SUBJECTS } from "../../lookups.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -25,15 +26,19 @@ const LINKS = [
   { to: "/admin/results", icon: "chart", label: "Результати", badge: true },
   { to: "/admin/assignments", icon: "send", label: "Видані завдання" },
   { to: "/admin/students", icon: "users", label: "Учні" },
+  { to: "/admin/schools", icon: "school", label: "Школи й класи" },
   { group: "Матеріали" },
   { to: "/admin/questions", icon: "quiz", label: "Запитання" },
   { to: "/admin/tests", icon: "list", label: "Тести" },
-  { to: "/admin/maps", icon: "map", label: "Контурні карти" },
+  { to: "/admin/maps", icon: "map", label: "Контурні карти", subject: "geography" },
   { to: "/admin/topics", icon: "folder", label: "Теми" },
   { group: "Інструменти" },
   { to: "/admin/import", icon: "code", label: "Імпорт JSON" },
   { to: "/admin/parser", icon: "spider", label: "Парсер" }
 ];
+
+// Контурні карти — лише для географії.
+const links = computed(() => LINKS.filter((l) => !l.subject || !subject.value || l.subject === subject.value));
 
 async function exit() {
   await logout();
@@ -44,7 +49,11 @@ async function exit() {
 <template>
   <header class="topbar">
     <button class="btn btn-light btn-sm btn-icon menu-toggle" type="button" aria-label="Меню" :aria-expanded="open" @click="open = !open"><Icon name="menu" /></button>
-    <RouterLink to="/admin" class="brand"><img src="/favicon.svg" alt=""><span>Географія · вчитель</span></RouterLink>
+    <RouterLink to="/admin" class="brand"><img src="/favicon.svg" alt=""><span>Кабінет учителя</span></RouterLink>
+    <select v-model="subject" class="subject-switch" aria-label="Предмет">
+      <option value="">Усі предмети</option>
+      <option v-for="(title, key) in SUBJECTS" :key="key" :value="key">{{ title }}</option>
+    </select>
     <span class="spacer" />
     <div class="user">
       <RouterLink to="/practice" class="btn btn-light btn-sm" title="Тренування з контурними картами"><Icon name="map" :size="16" /></RouterLink>
@@ -54,7 +63,7 @@ async function exit() {
   </header>
   <div class="admin">
     <nav class="sidebar" :class="{ open }" aria-label="Адмін-панель">
-      <template v-for="(l, i) in LINKS" :key="i">
+      <template v-for="(l, i) in links" :key="i">
         <div v-if="l.group" class="group">{{ l.group }}</div>
         <RouterLink v-else :to="l.to" :class="{ 'router-link-active': l.exact ? route.path === l.to : route.path.startsWith(l.to) }" :exact-active-class="''" active-class="">
           <Icon :name="l.icon" :size="18" /> {{ l.label }}

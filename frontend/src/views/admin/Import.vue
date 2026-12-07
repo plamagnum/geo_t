@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, loadTopics, topics, topicTitle } from "../../lookups.js";
+import { GRADES, SUBJECTS, defaultSubject, loadTopics, topicsFor, topicTitle } from "../../lookups.js";
 import { importSchema, importExample } from "../../questionSchema.js";
 import JsonEditor from "../../components/JsonEditor.vue";
 import Icon from "../../components/Icon.vue";
@@ -13,7 +13,7 @@ const text = ref(localStorage.getItem("importDraft") || "");
 const editorErrors = ref([]);
 const serverError = ref("");
 const preview = ref(null);
-const options = ref({ topic: null, grade: null, testTitle: "" });
+const options = ref({ subject: defaultSubject(), topic: null, grade: null, testTitle: "" });
 const busy = ref(false);
 const fileInput = ref(null);
 onMounted(() => loadTopics().catch(notifyError));
@@ -55,6 +55,7 @@ async function send(dryRun) {
     const res = await api.post("/api/admin/questions/import", {
       data: parsed.value.data,
       dryRun,
+      subject: options.value.subject,
       topic: options.value.topic,
       grade: options.value.grade,
       testTitle: options.value.testTitle || undefined
@@ -112,8 +113,11 @@ function format() {
     <aside class="stack">
       <div class="card stack">
         <h3>Параметри імпорту</h3>
+        <label class="field"><span>Предмет</span>
+          <select v-model="options.subject" @change="options.topic = null"><option v-for="(title, key) in SUBJECTS" :key="key" :value="key">{{ title }}</option></select>
+        </label>
         <label class="field"><span>Тема (якщо не вказана у файлі)</span>
-          <select v-model="options.topic"><option :value="null">з файлу / без теми</option><option v-for="t in topics" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
+          <select v-model="options.topic"><option :value="null">з файлу / без теми</option><option v-for="t in topicsFor(options.subject)" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select>
         </label>
         <label class="field"><span>Клас (якщо не вказаний у файлі)</span>
           <select v-model="options.grade"><option :value="null">з файлу</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select>

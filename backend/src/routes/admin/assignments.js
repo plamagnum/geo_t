@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Assignment, Submission, Test, MapWork, User } from "../../models/index.js";
+import { Assignment, Submission, Test, MapWork, User, School } from "../../models/index.js";
+import { audienceFilter } from "../../services/visibility.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload } from "../../services/uploads.js";
-import { GRADES } from "../../config.js";
-import { objectId, optionalId } from "./common.js";
+import { GRADES, normalizeLetter } from "../../config.js";
+import { objectId, optionalId, subjectFilter } from "./common.js";
 
 const router = Router();
 const date = z.union([z.coerce.date(), z.literal(""), z.null()]).optional().transform((v) => (v ? v : null));
@@ -15,7 +16,11 @@ const schema = z.object({
   title: z.string().trim().max(200).optional().default(""),
   note: z.string().max(2000).optional().default(""),
   targets: z.object({
-    grades: z.array(z.coerce.number().int().refine((g) => GRADES.includes(g))).default([]),
+    classes: z.array(z.object({
+      school: objectId,
+      grade: z.coerce.number().int().refine((g) => GRADES.includes(g), "некоректний клас"),
+      letter: z.string().max(10).optional().default("").transform(normalizeLetter)
+    })).max(200).default([]),
     students: z.array(objectId).max(1000).default([])
   }),
   availableFrom: date,
@@ -25,21 +30,35 @@ const schema = z.object({
 }).superRefine((v, ctx) => {
   if (v.kind === "test" && !v.test) ctx.addIssue({ code: "custom", path: ["test"], message: "оберіть тест" });
   if (v.kind === "map" && !v.mapWork) ctx.addIssue({ code: "custom", path: ["mapWork"], message: "оберіть контурну карту" });
-  if (!v.targets.grades.length && !v.targets.students.length) ctx.addIssue({ code: "custom", path: ["targets"], message: "оберіть класи або учнів" });
+  if (!v.targets.classes.length && !v.targets.students.length) ctx.addIssue({ code: "custom", path: ["targets"], message: "оберіть класи або учнів" });
   if (v.availableFrom && v.dueAt && v.dueAt < v.availableFrom) ctx.addIssue({ code: "custom", path: ["dueAt"], message: "термін здачі раніше за початок" });
 });
 
 async function prepare(body) {
   const data = parse(schema, body);
   if (data.kind === "test") {
-    if (!(await Test.exists({ _id: data.test }))) throw notFound("Тест");
+    const test = await Test.findById(data.test).select("subject");
+    if (!test) throw notFound("Тест");
+    data.subject = test.subject || "geography";
     data.mapWork = null;
   } else {
+    data.subject = "geography";
     if (!(await MapWork.exists({ _id: data.mapWork }))) throw notFound("Контурну карту");
     data.test = null;
   }
   const students = await User.countDocuments({ _id: { $in: data.targets.students }, role: "student" });
   if (students !== data.targets.students.length) throw new HttpError(400, "Серед обраних є неіснуючі учні");
+  const schoolIds = [...new Set(data.targets.classes.map((c) => c.school))];
+  if (await School.countDocuments({ _id: { $in: schoolIds } }) !== schoolIds.length) throw new HttpError(400, "Серед обраних є неіснуюча школа");
+  // Без дублікатів; якщо обрано всю паралель, окремі букви цієї паралелі зайві.
+  const seen = new Set();
+  data.targets.classes = data.targets.classes.filter((c) => {
+    const key = `${c.school}:${c.grade}:${c.letter}`;
+    const whole = `${c.school}:${c.grade}:`;
+    if (seen.has(key) || (c.letter && data.targets.classes.some((o) => `${o.school}:${o.grade}:${o.letter}` === whole))) return false;
+    seen.add(key);
+    return true;
+  });
   if (!data.availableFrom) data.availableFrom = new Date();
   return data;
 }
@@ -47,11 +66,15 @@ async function prepare(body) {
 router.get("/", ah(async (req, res) => {
   const filter = {};
   if (req.query.kind) filter.kind = req.query.kind;
-  if (req.query.grade) filter["targets.grades"] = Number(req.query.grade);
+  if (subjectFilter(req.query.subject)) filter.subject = req.query.subject;
+  if (req.query.grade || req.query.school) {
+    filter["targets.classes"] = { $elemMatch: { ...(req.query.grade ? { grade: Number(req.query.grade) } : {}), ...(req.query.school ? { school: req.query.school } : {}) } };
+  }
   const assignments = await Assignment.find(filter)
     .populate("test", "title")
     .populate("mapWork", "title baseMap")
-    .populate("targets.students", "name grade")
+    .populate("targets.students", "name grade classLetter")
+    .populate("targets.classes.school", "name")
     .sort({ createdAt: -1 })
     .lean();
   const stats = await Submission.aggregate([
@@ -65,18 +88,20 @@ router.get("/", ah(async (req, res) => {
     byId[key][_id.s] = n;
   });
   // Скільки учнів мають виконати завдання.
-  const gradeCounts = Object.fromEntries((await User.aggregate([{ $match: { role: "student", active: true } }, { $group: { _id: "$grade", n: { $sum: 1 } } }])).map((g) => [g._id, g.n]));
+  const audiences = await Promise.all(assignments.map((a) => {
+    const filter = audienceFilter({
+      classes: a.targets.classes.filter((c) => c.school).map((c) => ({ ...c, school: c.school._id })),
+      students: a.targets.students.map((s) => s._id)
+    });
+    return filter ? User.countDocuments(filter) : 0;
+  }));
   res.json({
-    assignments: assignments.map((a) => {
-      const fromGrades = a.targets.grades.reduce((sum, g) => sum + (gradeCounts[g] || 0), 0);
-      const extra = a.targets.students.filter((s) => !a.targets.grades.includes(s.grade)).length;
-      return { ...a, stats: byId[String(a._id)] || {}, audience: fromGrades + extra };
-    })
+    assignments: assignments.map((a, i) => ({ ...a, stats: byId[String(a._id)] || {}, audience: audiences[i] }))
   });
 }));
 
 router.get("/:id", ah(async (req, res) => {
-  const assignment = await Assignment.findById(req.params.id).populate("test", "title").populate("mapWork", "title baseMap").populate("targets.students", "name grade login").lean();
+  const assignment = await Assignment.findById(req.params.id).populate("test", "title").populate("mapWork", "title baseMap").populate("targets.students", "name grade classLetter login").populate("targets.classes.school", "name").lean();
   if (!assignment) throw notFound("Завдання");
   res.json({ assignment });
 }));

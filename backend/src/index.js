@@ -1,7 +1,7 @@
 import { createApp } from "./app.js";
 import { connectDb } from "./db.js";
 import { config } from "./config.js";
-import { ensureAdmin } from "./seed.js";
+import { ensureAdmin, migrate } from "./seed.js";
 import { ensureUploadDirs } from "./services/uploads.js";
 
 if (!config.jwtSecret) {
@@ -21,5 +21,6 @@ for (let attempt = 1; ; attempt += 1) {
   }
 }
 await ensureAdmin();
+await migrate();
 const app = createApp();
 app.listen(config.port, () => console.log(`API слухає порт ${config.port}`));

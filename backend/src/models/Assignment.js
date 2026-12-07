@@ -1,14 +1,22 @@
 import mongoose from "mongoose";
+import { SUBJECTS } from "../config.js";
 
 const assignmentSchema = new mongoose.Schema({
   kind: { type: String, enum: ["test", "map"], required: true },
   test: { type: mongoose.Schema.Types.ObjectId, ref: "Test", default: null },
   mapWork: { type: mongoose.Schema.Types.ObjectId, ref: "MapWork", default: null },
+  // Предмет береться з тесту (контурні карти — географія).
+  subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
   title: { type: String, default: "", maxlength: 200 },
   note: { type: String, default: "", maxlength: 2000 },
   // Завдання бачать учні вказаних класів АБО вказані учні.
+  // Клас — школа + паралель + буква; порожня буква означає всю паралель.
   targets: {
-    grades: [{ type: Number }],
+    classes: [new mongoose.Schema({
+      school: { type: mongoose.Schema.Types.ObjectId, ref: "School", required: true },
+      grade: { type: Number, required: true },
+      letter: { type: String, default: "" }
+    }, { _id: false })],
     students: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }]
   },
   availableFrom: { type: Date, default: () => new Date() },
@@ -17,7 +25,7 @@ const assignmentSchema = new mongoose.Schema({
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
-assignmentSchema.index({ "targets.grades": 1 });
+assignmentSchema.index({ "targets.classes.school": 1, "targets.classes.grade": 1 });
 assignmentSchema.index({ "targets.students": 1 });
 
 export const Assignment = mongoose.model("Assignment", assignmentSchema);

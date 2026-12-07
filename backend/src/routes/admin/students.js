@@ -1,21 +1,26 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { User, Submission } from "../../models/index.js";
+import { User, Submission, School } from "../../models/index.js";
+import { GRADES, normalizeLetter } from "../../config.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload } from "../../services/uploads.js";
-import { grade, escapeRegex } from "./common.js";
+import { grade, escapeRegex, objectId } from "./common.js";
+import { schoolNames } from "../../services/schools.js";
 
 const router = Router();
 
 router.get("/", ah(async (req, res) => {
   const filter = { role: "student" };
+  if (req.query.school) filter.school = req.query.school;
   if (req.query.grade) filter.grade = Number(req.query.grade);
+  if (req.query.letter !== undefined && req.query.letter !== "") filter.classLetter = normalizeLetter(req.query.letter);
   if (req.query.q) {
     const re = { $regex: escapeRegex(String(req.query.q).slice(0, 60)), $options: "i" };
     filter.$or = [{ name: re }, { login: re }];
   }
-  const users = await User.find(filter).sort({ grade: 1, name: 1 });
+  const users = await User.find(filter).sort({ grade: 1, classLetter: 1, name: 1 });
+  const names = await schoolNames([...new Set(users.map((u) => String(u.school)))]);
   const stats = await Submission.aggregate([
     { $match: { student: { $in: users.map((u) => u._id) }, status: { $ne: "in_progress" } } },
     { $group: { _id: "$student", count: { $sum: 1 }, avg: { $avg: "$mark" } } }
@@ -24,7 +29,7 @@ router.get("/", ah(async (req, res) => {
   res.json({
     students: users.map((u) => {
       const s = byId.get(String(u._id));
-      return { ...u.toPublic(), submissions: s?.count || 0, average: s?.avg ? Math.round(s.avg * 10) / 10 : null };
+      return { ...u.toPublic(), schoolName: names.get(String(u.school)) || "", submissions: s?.count || 0, average: s?.avg ? Math.round(s.avg * 10) / 10 : null };
     })
   });
 }));
@@ -32,20 +37,30 @@ router.get("/", ah(async (req, res) => {
 router.put("/:id", ah(async (req, res) => {
   const data = parse(z.object({
     name: z.string().trim().min(3).max(120).optional(),
+    school: objectId.optional(),
     grade: grade.refine((g) => g !== null, "оберіть клас").optional(),
+    classLetter: z.string().max(10).transform(normalizeLetter).optional(),
     active: z.boolean().optional()
   }), req.body);
+  if (data.school && !(await School.exists({ _id: data.school }))) throw notFound("Школу");
   const user = await User.findOneAndUpdate({ _id: req.params.id, role: "student" }, { $set: data }, { returnDocument: "after", runValidators: true });
   if (!user) throw notFound("Учня");
   res.json({ student: user.toPublic() });
 }));
 
-// Масове переведення в наступний клас (наприклад, на початку навчального року).
+// Переведення в наступний клас на початку навчального року — для однієї школи.
+// Учні випускного класу вимикаються (облікові записи й результати лишаються).
 router.post("/promote", ah(async (req, res) => {
-  const { from, to } = parse(z.object({ from: z.coerce.number().int(), to: z.coerce.number().int() }), req.body);
-  if (![6, 7, 8, 9].includes(from) || ![6, 7, 8, 9].includes(to)) throw new HttpError(400, "Класи 6–9");
-  const result = await User.updateMany({ role: "student", grade: from }, { $set: { grade: to } });
-  res.json({ updated: result.modifiedCount });
+  const { school } = parse(z.object({ school: objectId }), req.body);
+  if (!(await School.exists({ _id: school }))) throw notFound("Школу");
+  const last = GRADES.at(-1);
+  const graduated = await User.updateMany({ role: "student", school, grade: last, active: true }, { $set: { active: false } });
+  let promoted = 0;
+  for (const g of [...GRADES].reverse().slice(1)) {
+    const r = await User.updateMany({ role: "student", school, grade: g, active: true }, { $set: { grade: g + 1 } });
+    promoted += r.modifiedCount;
+  }
+  res.json({ promoted, graduated: graduated.modifiedCount });
 }));
 
 router.post("/:id/password", ah(async (req, res) => {

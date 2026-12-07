@@ -28,7 +28,7 @@ async function submit() {
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
       <h1><img src="/favicon.svg" width="36" height="36" alt=""> Вхід</h1>
-      <p class="muted mb0">Географія: тести й контурні карти</p>
+      <p class="muted mb0">Географія та інформатика: тести й практичні роботи</p>
       <div class="stack">
         <label class="field"><span>Логін</span><input v-model="form.login" type="text" autocomplete="username" autocapitalize="none" required></label>
         <label class="field"><span>Пароль</span><input v-model="form.password" type="password" autocomplete="current-password" required></label>

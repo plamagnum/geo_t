@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { SUBJECTS } from "../config.js";
 
 const optionSchema = new mongoose.Schema({
   text: { type: String, default: "", maxlength: 2000 },
@@ -8,6 +9,7 @@ const optionSchema = new mongoose.Schema({
 
 const questionSchema = new mongoose.Schema({
   topic: { type: mongoose.Schema.Types.ObjectId, ref: "Topic", default: null, index: true },
+  subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
   grade: { type: Number, default: null, index: true },
   type: { type: String, enum: ["single", "multiple"], default: "single" },
   text: { type: String, required: true, maxlength: 5000 },

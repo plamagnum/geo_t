@@ -3,7 +3,7 @@ import express from "express";
 import { z } from "zod";
 import { Assignment, Submission, Test, MapWork } from "../models/index.js";
 import { ah, parse, HttpError, notFound } from "../middleware/errors.js";
-import { assignmentFilterFor, isAssignmentVisible } from "../services/visibility.js";
+import { assignmentFilterFor, isAssignmentVisible, snapshot } from "../services/visibility.js";
 import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf } from "../services/attempts.js";
 import { saveDataUrlPng, removeUpload } from "../services/uploads.js";
 
@@ -47,6 +47,7 @@ router.get("/assignments", ah(async (req, res) => {
         return {
           id: a._id,
           kind: a.kind,
+          subject: a.subject,
           title: a.title || source.title,
           note: a.note,
           availableFrom: a.availableFrom,
@@ -164,7 +165,7 @@ router.put("/assignments/:id/map", bigJson, ah(async (req, res) => {
   if (JSON.stringify(objects).length > 2_000_000) throw new HttpError(413, "Забагато позначок");
   let sub = await latestMapSubmission(assignment, req.user);
   if (sub && sub.status !== "in_progress" && sub.status !== "returned") throw new HttpError(409, "Роботу вже здано");
-  if (!sub) sub = new Submission({ assignment: assignment._id, kind: "map", student: req.user._id, grade: req.user.grade, attempt: 1 });
+  if (!sub) sub = new Submission({ assignment: assignment._id, kind: "map", ...snapshot(req.user, assignment), attempt: 1 });
   sub.mapObjects = objects;
   sub.markModified("mapObjects");
   await sub.save();
@@ -178,7 +179,7 @@ router.post("/assignments/:id/map/submit", bigJson, ah(async (req, res) => {
   if (assignment.dueAt && assignment.dueAt < now && !assignment.allowLate) throw new HttpError(403, "Термін здачі минув");
   let sub = await latestMapSubmission(assignment, req.user);
   if (sub && sub.status !== "in_progress" && sub.status !== "returned") throw new HttpError(409, "Роботу вже здано");
-  if (!sub) sub = new Submission({ assignment: assignment._id, kind: "map", student: req.user._id, grade: req.user.grade, attempt: 1 });
+  if (!sub) sub = new Submission({ assignment: assignment._id, kind: "map", ...snapshot(req.user, assignment), attempt: 1 });
   const old = sub.mapImage;
   sub.mapImage = await saveDataUrlPng(image);
   await removeUpload(old);
@@ -205,6 +206,7 @@ router.get("/results", ah(async (req, res) => {
         ...summary(s),
         ...(hidden ? { mark: null, percent: null } : {}),
         kind: s.kind,
+        subject: s.subject,
         assignment: a._id,
         title: a.title || source?.title || "—",
         dueAt: a.dueAt

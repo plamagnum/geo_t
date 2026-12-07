@@ -330,3 +330,12 @@ table.table { width: 100%; border-collapse: collapse; font-size: .95rem; }
   .topbar, .sidebar, .btn, .toolbar, .zoom-box { display: none !important; }
   .admin { display: block; }
 }
+
+/* Перемикач предмета в шапці адмінки */
+.subject-switch { width: auto; min-height: 36px; padding: 4px 30px 4px 10px; margin-left: 12px; background-color: rgba(255,255,255,.14); color: #fff; border-color: rgba(255,255,255,.35); font-weight: 600; }
+.subject-switch option { color: var(--ink); }
+.subject-badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: .72rem; font-weight: 600; vertical-align: middle; background: #e6f0ea; color: #22593a; }
+.subject-badge.informatics { background: #e7ecfb; color: #2c3f8f; }
+.class-block { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.class-block + .class-block { margin-top: 8px; }
+@media (max-width: 560px) { .subject-switch { margin-left: 4px; max-width: 130px; } }
