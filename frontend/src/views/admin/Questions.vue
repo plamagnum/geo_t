@@ -5,7 +5,8 @@ import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
 import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadTopics, topicsFor, topicTitle } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
-import QuestionForm, { blankQuestion } from "../../components/QuestionForm.vue";
+import QuestionForm, { blankQuestion, questionToForm, formToBody } from "../../components/QuestionForm.vue";
+import { TYPE_SHORT } from "../../questionTypes.js";
 import Icon from "../../components/Icon.vue";
 
 const route = useRoute();
@@ -58,7 +59,7 @@ const allChecked = computed({
 
 function edit(q) {
   if (q) {
-    editing.value = { _id: q._id, text: q.text, image: q.image, type: q.type, options: q.options.map((o) => ({ ...o })), explanation: q.explanation, points: q.points, topic: q.topic?._id || null, grade: q.grade, subject: q.subject || "geography" };
+    editing.value = questionToForm(q);
   } else {
     editing.value = blankQuestion({ topic: filters.topic && filters.topic !== "none" ? filters.topic : null, grade: filters.grade ? Number(filters.grade) : null });
   }
@@ -67,8 +68,8 @@ function edit(q) {
 async function save(andNew = false) {
   busy.value = true;
   try {
-    const { _id, ...body } = editing.value;
-    body.options = body.options.filter((o) => o.text.trim() || o.image);
+    const { _id } = editing.value;
+    const body = formToBody(editing.value);
     if (_id) await api.put(`/api/admin/questions/${_id}`, body);
     else await api.post("/api/admin/questions", body);
     notify("Запитання збережено");
@@ -187,12 +188,16 @@ async function exportJson() {
                 <span v-if="!subject" class="subject-badge" :class="q.subject" :title="SUBJECTS[q.subject]">{{ SUBJECT_SHORT[q.subject || "geography"] }}</span>
                 <b>{{ q.text }}</b>
               </div>
-              <div class="opts"><span v-for="(o, i) in q.options" :key="i" :class="{ ok: o.correct }">{{ o.correct ? "✓" : "•" }} {{ o.text || "[зображення]" }}</span></div>
+              <pre v-if="q.code" class="code-block small-code">{{ q.code }}</pre>
+              <div v-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted.join(" / ") }}</span></div>
+              <div v-else-if="q.type === 'order'" class="opts"><span v-for="(o, i) in q.options" :key="i" :class="{ mono: q.mono }">{{ i + 1 }}. {{ o.text || "[зображення]" }}</span></div>
+              <div v-else-if="q.type === 'match'" class="opts"><span v-for="(o, i) in q.options" :key="i">{{ o.text || o.image ? `${o.text || "[зображення]"} → ${o.match}` : `(зайве) ${o.match}` }}</span></div>
+              <div v-else class="opts"><span v-for="(o, i) in q.options" :key="i" :class="{ ok: o.correct }">{{ o.correct ? "✓" : "•" }} {{ o.text || "[зображення]" }}</span></div>
             </div>
           </td>
           <td data-label="Тема" class="small">{{ q.topic?.title || "—" }}</td>
           <td data-label="Клас">{{ q.grade || "—" }}</td>
-          <td data-label="Тип"><span class="badge">{{ q.type === "single" ? "одна" : "кілька" }}</span></td>
+          <td data-label="Тип"><span class="badge">{{ TYPE_SHORT[q.type] || q.type }}</span></td>
           <td class="actions">
             <button class="btn btn-sm btn-icon" type="button" title="Редагувати" @click="edit(q)"><Icon name="edit" :size="16" /></button>
             <button class="btn btn-sm btn-icon btn-danger" type="button" title="Видалити" @click="remove(q)"><Icon name="trash" :size="16" /></button>

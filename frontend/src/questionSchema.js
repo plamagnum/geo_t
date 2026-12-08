@@ -1,29 +1,46 @@
 // JSON Schema формату імпорту запитань (для підказок і перевірки в редакторі).
+const GRADES = [5, 6, 7, 8, 9, 10, 11, null];
+
 const option = {
   oneOf: [
     { type: "string", minLength: 1 },
     {
       type: "object",
-      properties: { text: { type: "string" }, image: { type: "string" }, correct: { type: "boolean" } },
+      properties: {
+        text: { type: "string" },
+        image: { type: "string" },
+        correct: { type: "boolean" },
+        match: { type: "string", description: "Тип match: права частина пари" }
+      },
       additionalProperties: false
     }
   ]
 };
+const indexOrText = { oneOf: [{ type: "integer", minimum: 0 }, { type: "string" }] };
 
 const question = {
   type: "object",
-  required: ["text", "options"],
+  required: ["text"],
   properties: {
     text: { type: "string", minLength: 1, description: "Текст запитання" },
-    type: { enum: ["single", "multiple"], description: "single — одна відповідь, multiple — кілька" },
+    type: {
+      enum: ["single", "multiple", "text", "order", "match"],
+      description: "single — одна відповідь, multiple — кілька, text — ввести слово/число, order — упорядкувати, match — відповідність"
+    },
     image: { type: "string", description: "Посилання на зображення" },
-    options: { type: "array", minItems: 2, maxItems: 12, items: option },
-    answer: { oneOf: [{ type: "integer", minimum: 0 }, { type: "array", items: { type: "integer", minimum: 0 } }], description: "Індекс(и) правильних варіантів, з нуля" },
-    answers: { type: "array", items: { type: "integer", minimum: 0 } },
+    code: { type: "string", description: "Фрагмент коду під текстом запитання" },
+    mono: { type: "boolean", description: "Показувати варіанти моноширинним шрифтом (рядки коду)" },
+    options: { type: "array", maxItems: 20, items: option, description: "Варіанти; для order — у правильному порядку" },
+    answer: { oneOf: [indexOrText, { type: "array", items: indexOrText }], description: "Індекс(и) правильних варіантів з нуля або (для text) правильна відповідь" },
+    answers: { type: "array", items: indexOrText },
+    accepted: { type: "array", items: { type: "string" }, description: "Тип text: усі правильні варіанти написання" },
+    caseSensitive: { type: "boolean", description: "Тип text: враховувати регістр" },
+    pairs: { type: "array", items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 }, description: "Тип match: [ліва частина, права частина]" },
+    extra: { type: "array", items: { type: "string" }, description: "Тип match: зайві відповіді" },
     explanation: { type: "string" },
     points: { type: "number", minimum: 0.5, maximum: 10 },
     topic: { type: "string" },
-    grade: { enum: [6, 7, 8, 9, null] }
+    grade: { enum: GRADES }
   },
   additionalProperties: false
 };
@@ -36,7 +53,7 @@ export const importSchema = {
       required: ["questions"],
       properties: {
         topic: { type: "string" },
-        grade: { enum: [6, 7, 8, 9, null] },
+        grade: { enum: GRADES },
         questions: { type: "array", minItems: 1, items: question }
       },
       additionalProperties: false
@@ -68,6 +85,22 @@ export const importExample = {
       text: "Який материк перетинають і екватор, і обидва тропіки?",
       options: ["Африка", "Австралія", "Південна Америка", "Євразія"],
       answer: 0
+    },
+    {
+      text: "Як називається найвища вершина України?",
+      type: "text",
+      accepted: ["Говерла", "гора Говерла"]
+    },
+    {
+      text: "Розташуйте оболонки Землі від центру до поверхні",
+      type: "order",
+      options: ["Ядро", "Мантія", "Земна кора"]
+    },
+    {
+      text: "Установіть відповідність між вулканом і материком",
+      pairs: [["Кіліманджаро", "Африка"], ["Етна", "Євразія"], ["Котопахі", "Південна Америка"]],
+      extra: ["Австралія"],
+      points: 2
     }
   ]
 };

@@ -5,7 +5,7 @@ import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
 import { GRADES, SUBJECTS, defaultSubject, loadTopics, topics, topicsFor, topicTitle } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
-import QuestionForm, { blankQuestion } from "../../components/QuestionForm.vue";
+import QuestionForm, { blankQuestion, formToBody } from "../../components/QuestionForm.vue";
 import Icon from "../../components/Icon.vue";
 
 const route = useRoute();
@@ -93,7 +93,7 @@ function addNew() {
 }
 async function saveNew() {
   try {
-    const body = { ...newQuestion.value, options: newQuestion.value.options.filter((o) => o.text.trim() || o.image) };
+    const body = formToBody(newQuestion.value);
     const { question } = await api.post("/api/admin/questions", body);
     chosen.value.push({ ...question, topic: topics.value.find((x) => x._id === question.topic) || null });
     newQuestion.value = null;
@@ -156,8 +156,8 @@ async function saveNew() {
         <div class="row between"><h3 class="mb0">У тесті: {{ chosen.length }} запитань · {{ totalPoints }} балів</h3>
           <button class="btn btn-sm" type="button" @click="addNew"><Icon name="plus" :size="16" /> Нове запитання</button></div>
         <div v-if="!chosen.length" class="empty">Додайте запитання зі списку праворуч.</div>
-        <div v-else class="order-list mt">
-          <div v-for="(q, i) in chosen" :key="q._id" class="order-item">
+        <div v-else class="seq-list mt">
+          <div v-for="(q, i) in chosen" :key="q._id" class="seq-item">
             <div style="flex: 1; min-width: 0">
               <b>{{ q.text }}</b>
               <div class="muted small">{{ q.type === "multiple" ? "кілька відповідей" : "одна відповідь" }} · {{ q.points || 1 }} б.</div>
@@ -181,7 +181,8 @@ async function saveNew() {
             <input type="checkbox" :checked="chosenIds.has(q._id)" @change="toggle(q)">
             <div class="q-preview">
               <b>{{ q.text }}</b>
-              <div class="opts"><span v-for="(o, k) in q.options" :key="k" :class="{ ok: o.correct }">{{ o.correct ? "✓" : "•" }} {{ o.text || "[зображення]" }}</span></div>
+              <div v-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted?.join(" / ") }}</span></div>
+              <div v-else class="opts"><span v-for="(o, k) in q.options" :key="k" :class="{ ok: o.correct }">{{ o.correct ? "✓" : q.type === "order" ? `${k + 1}.` : "•" }} {{ o.text || (o.image ? "[зображення]" : "") }}{{ o.match ? ` → ${o.match}` : "" }}</span></div>
             </div>
           </label>
         </div>

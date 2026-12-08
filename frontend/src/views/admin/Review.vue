@@ -9,8 +9,9 @@ import { classLabel, SUBJECTS } from "../../lookups.js";
 import OutlineEditor from "../../components/OutlineEditor.vue";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
-import Lightbox from "../../components/Lightbox.vue";
 import Icon from "../../components/Icon.vue";
+import QuestionView from "../../components/QuestionView.vue";
+import { answerOf } from "../../questionTypes.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -18,7 +19,6 @@ const sub = ref(null);
 const error = ref("");
 const form = ref({ mark: null, comment: "" });
 const busy = ref(false);
-const zoom = ref("");
 
 async function load() {
   sub.value = null;
@@ -63,10 +63,6 @@ async function remove() {
   } catch (e) { notifyError(e); }
 }
 
-// Варіанти в тому порядку, у якому їх бачив учень.
-const orderedOptions = (item) => (item.optionOrder?.length ? item.optionOrder : item.question.options.map((_, i) => i))
-  .filter((i) => item.question.options[i])
-  .map((i) => ({ ...item.question.options[i], index: i, chosen: item.selected.includes(i) }));
 </script>
 
 <template>
@@ -95,21 +91,10 @@ const orderedOptions = (item) => (item.optionOrder?.length ? item.optionOrder : 
         <!-- Тест -->
         <template v-if="sub.kind === 'test'">
           <div v-if="sub.status === 'in_progress'" class="alert alert-info">Учень ще виконує тест.</div>
-          <article v-for="(item, i) in sub.items" :key="i" class="question">
-            <template v-if="item.question">
-              <p class="q-title"><span class="q-num" :style="{ background: item.correct ? 'var(--accent)' : item.score > 0 ? '#c08a00' : 'var(--bad)' }">{{ i + 1 }}</span><span>{{ item.question.text }}</span></p>
-              <img v-if="item.question.image" :src="item.question.image" class="q-image" alt="" @click="zoom = item.question.image">
-              <div class="options">
-                <div v-for="o in orderedOptions(item)" :key="o.index" class="option" :class="{ right: o.correct, wrong: o.chosen && !o.correct }" style="cursor: default">
-                  <span class="mark-box" :class="item.question.type === 'multiple' ? 'box' : 'radio'" :style="o.chosen ? { background: 'var(--ink)', borderColor: 'var(--ink)' } : {}" />
-                  <span class="opt-body"><img v-if="o.image" :src="o.image" alt=""><span>{{ o.text }}</span></span>
-                  <span v-if="o.chosen" class="badge" style="margin-left: auto">відповідь учня</span>
-                </div>
-              </div>
-              <p class="muted small mb0" style="margin-top: 8px">Бали: {{ item.score ?? 0 }} з {{ item.points ?? item.question.points }}<template v-if="!item.selected.length"> · без відповіді</template></p>
-            </template>
-            <p v-else class="muted">Запитання було видалено з банку.</p>
-          </article>
+          <template v-for="(item, i) in sub.items" :key="i">
+            <QuestionView v-if="item.view" :question="item.view" :number="i + 1" :answer="answerOf(item.view)" review answer-label="відповідь учня" />
+            <article v-else class="question"><p class="muted mb0">{{ i + 1 }}. Запитання було видалено з банку.</p></article>
+          </template>
         </template>
 
         <!-- Контурна карта -->
@@ -142,6 +127,5 @@ const orderedOptions = (item) => (item.optionOrder?.length ? item.optionOrder : 
         </div>
       </aside>
     </div>
-    <Lightbox v-model="zoom" />
   </template>
 </template>

@@ -8,6 +8,12 @@ import { grade, optionalId, objectId, pageParams, escapeRegex, subject, subjectF
 
 const router = Router();
 
+// Поля моделі Question з результату normalizeQuestion.
+const questionFields = (q) => ({
+  text: q.text, type: q.type, image: q.image, code: q.code, mono: q.mono, options: q.options,
+  accepted: q.accepted, caseSensitive: q.caseSensitive, explanation: q.explanation, points: q.points
+});
+
 function listFilter(query) {
   const filter = {};
   if (query.topic === "none") filter.topic = null;
@@ -37,7 +43,16 @@ router.get("/export", ah(async (req, res) => {
       text: q.text,
       type: q.type,
       ...(q.image ? { image: q.image } : {}),
-      options: q.options.map((o) => ({ text: o.text, ...(o.image ? { image: o.image } : {}), correct: o.correct })),
+      ...(q.code ? { code: q.code } : {}),
+      ...(q.mono ? { mono: true } : {}),
+      ...(q.type === "text" ? { accepted: q.accepted, ...(q.caseSensitive ? { caseSensitive: true } : {}) } : {
+        options: q.options.map((o) => ({
+          text: o.text,
+          ...(o.image ? { image: o.image } : {}),
+          ...(q.type === "single" || q.type === "multiple" ? { correct: o.correct } : {}),
+          ...(q.type === "match" ? { match: o.match } : {})
+        }))
+      }),
       ...(q.explanation ? { explanation: q.explanation } : {}),
       points: q.points,
       ...(q.topic ? { topic: q.topic.title } : {}),
@@ -57,7 +72,7 @@ const meta = z.object({ topic: optionalId, grade, subject });
 function fromBody(body) {
   const { topic, grade: g, subject: subj } = parse(meta, body);
   const q = normalizeQuestion({ ...body, topic: undefined, grade: undefined, subject: undefined });
-  return { text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic, grade: g, subject: subj };
+  return { ...questionFields(q), topic, grade: g, subject: subj };
 }
 
 router.post("/", ah(async (req, res) => {
@@ -129,7 +144,7 @@ router.post("/import", express.json({ limit: "10mb" }), ah(async (req, res) => {
     let topicId = topic;
     const title = q.topicTitle || (!topic ? defaults.topic : null);
     if (title) topicId = await topicByTitle(title, qGrade, subj, cache);
-    docs.push({ text: q.text, type: q.type, image: q.image, options: q.options, explanation: q.explanation, points: q.points, topic: topicId, grade: qGrade, subject: subj });
+    docs.push({ ...questionFields(q), topic: topicId, grade: qGrade, subject: subj });
   }
   const created = await Question.insertMany(docs);
   let test = null;

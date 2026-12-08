@@ -5,6 +5,7 @@ import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
 import { duration, dateTime, markClass } from "../../format.js";
 import QuestionView from "../../components/QuestionView.vue";
+import { isAnswered, answerOf } from "../../questionTypes.js";
 import Icon from "../../components/Icon.vue";
 
 const route = useRoute();
@@ -24,15 +25,15 @@ let saveTimer = 0;
 const inProgress = computed(() => attempt.value?.status === "in_progress");
 const perQuestion = computed(() => attempt.value?.timer.mode === "perQuestion");
 const questions = computed(() => attempt.value?.questions || []);
-const reviewMode = computed(() => !inProgress.value && questions.value.some((q) => q.options.some((o) => o.correct !== undefined)));
-const answeredCount = computed(() => questions.value.filter((q) => (answers.value[q.id] || []).length).length);
+const reviewMode = computed(() => !inProgress.value && questions.value.some((q) => q.revealed));
+const answeredCount = computed(() => questions.value.filter((q) => isAnswered(q, answers.value[q.id])).length);
 
 function apply(data) {
   attempt.value = data.attempt;
   if (data.title) title.value = data.title;
   clockOffset = new Date(data.attempt.serverNow).getTime() - Date.now();
   const map = {};
-  data.attempt.questions.forEach((q) => { map[q.id] = [...(q.selected || [])]; });
+  data.attempt.questions.forEach((q) => { map[q.id] = answerOf(q); });
   answers.value = map;
   if (perQuestion.value) current.value = 0;
   else current.value = Math.min(current.value, Math.max(0, data.attempt.questions.length - 1));
@@ -118,10 +119,10 @@ async function submit(auto = false) {
 async function next(auto = false) {
   const q = questions.value[0];
   if (!q) return;
-  if (!auto && !(answers.value[q.id] || []).length && !window.confirm("Ви не обрали відповідь. Перейти далі? Повернутися буде не можна.")) return;
+  if (!auto && !isAnswered(q, answers.value[q.id]) && !window.confirm("Ви не обрали відповідь. Перейти далі? Повернутися буде не можна.")) return;
   busy.value = true;
   try {
-    apply(await api.post(`/api/student/attempts/${attempt.value.id}/next`, { question: q.id, selected: answers.value[q.id] || [] }));
+    apply(await api.post(`/api/student/attempts/${attempt.value.id}/next`, { question: q.id, selected: answers.value[q.id] ?? [] }));
   } catch (e) {
     notifyError(e);
     await load();
@@ -180,12 +181,12 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
       </div>
 
       <div v-if="!perQuestion && questions.length > 1" class="qnav" aria-label="Перехід між запитаннями">
-        <button v-for="(q, i) in questions" :key="q.id" type="button" :class="{ current: i === current, answered: (answers[q.id] || []).length }" :aria-label="`Запитання ${i + 1}`" @click="current = i">{{ i + 1 }}</button>
+        <button v-for="(q, i) in questions" :key="q.id" type="button" :class="{ current: i === current, answered: isAnswered(q, answers[q.id]) }" :aria-label="`Запитання ${i + 1}`" @click="current = i">{{ i + 1 }}</button>
       </div>
 
       <QuestionView
         v-for="q in shown" :key="q.id" :question="q" :number="perQuestion ? attempt.cursor + 1 : current + 1"
-        :selected="answers[q.id] || []" :disabled="busy" @update:selected="answers[q.id] = $event"
+        :answer="answers[q.id] ?? []" :disabled="busy" @update:answer="answers[q.id] = $event"
       />
 
       <div class="row between mt">
@@ -220,7 +221,7 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
       </div>
       <template v-if="reviewMode">
         <h2>Розбір відповідей</h2>
-        <QuestionView v-for="(q, i) in questions" :key="q.id" :question="q" :number="i + 1" :selected="q.selected || []" review />
+        <QuestionView v-for="(q, i) in questions" :key="q.id" :question="q" :number="i + 1" :answer="answerOf(q)" review />
       </template>
       <div class="row mt"><RouterLink class="btn btn-primary" to="/student">До завдань</RouterLink></div>
     </template>

@@ -4,7 +4,11 @@ import { SUBJECTS } from "../config.js";
 const itemSchema = new mongoose.Schema({
   question: { type: mongoose.Schema.Types.ObjectId, ref: "Question" },
   optionOrder: [Number],
+  // Тип match: порядок показу правих частин.
+  matchOrder: [Number],
   selected: [Number],
+  // Тип text: введена відповідь.
+  text: { type: String, default: "" },
   correct: Boolean,
   score: Number,
   points: Number

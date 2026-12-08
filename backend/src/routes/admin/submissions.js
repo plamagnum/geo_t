@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Submission, Question, Assignment, Test, MapWork, User } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { syncAttempt } from "../../services/attempts.js";
+import { questionView } from "../../services/questionTypes.js";
 import { removeUpload } from "../../services/uploads.js";
 import { pageParams, subjectFilter } from "./common.js";
 import { normalizeLetter, SUBJECT_TITLES } from "../../config.js";
@@ -124,14 +125,17 @@ router.get("/:id", ah(async (req, res) => {
   if (sub.kind === "test") {
     const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } }).lean();
     const byId = new Map(questions.map((q) => [String(q._id), q]));
-    result.items = sub.items.map((item) => ({
-      question: byId.get(String(item.question)) || null,
-      optionOrder: item.optionOrder,
-      selected: item.selected,
-      correct: item.correct,
-      score: item.score,
-      points: item.points
-    }));
+    // Подання як у розборі для учня (з правильними відповідями) — фронтенд показує його тим самим компонентом.
+    result.items = sub.items.map((item) => {
+      const q = byId.get(String(item.question));
+      return {
+        view: q ? questionView(q, item, { reveal: true }) : null,
+        selected: item.selected,
+        correct: item.correct,
+        score: item.score,
+        points: item.points ?? q?.points
+      };
+    });
   } else {
     const assignment = await Assignment.findById(sub.assignment._id).select("mapWork");
     result.mapWork = assignment && await MapWork.findById(assignment.mapWork).lean();

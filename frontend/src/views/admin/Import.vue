@@ -1,4 +1,5 @@
 <script setup>
+import { QUESTION_TYPES } from "../../questionTypes.js";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
@@ -103,8 +104,10 @@ function format() {
         <h3>Перевірка пройдена: {{ preview.count }} запитань</h3>
         <div v-for="(q, i) in preview.preview.slice(0, 30)" :key="i" class="q-preview" style="padding: 8px 0; border-top: 1px solid var(--line)">
           <b>{{ i + 1 }}. {{ q.text }}</b>
-          <div class="opts"><span v-for="(o, k) in q.options" :key="k" :class="{ ok: o.correct }">{{ o.correct ? "✓" : "•" }} {{ o.text || "[зображення]" }}</span></div>
-          <div class="muted small">{{ q.type === "multiple" ? "кілька відповідей" : "одна відповідь" }}<template v-if="q.topicTitle"> · тема: {{ q.topicTitle }}</template></div>
+          <pre v-if="q.code" class="code-block small-code">{{ q.code }}</pre>
+          <div v-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted.join(" / ") }}</span></div>
+          <div v-else class="opts"><span v-for="(o, k) in q.options" :key="k" :class="{ ok: o.correct, mono: q.mono }">{{ o.correct ? "✓" : q.type === "order" ? `${k + 1}.` : "•" }} {{ o.text || (o.image ? "[зображення]" : "(зайве)") }}{{ o.match ? ` → ${o.match}` : "" }}</span></div>
+          <div class="muted small">{{ QUESTION_TYPES[q.type] }}<template v-if="q.topicTitle"> · тема: {{ q.topicTitle }}</template></div>
         </div>
         <p v-if="preview.count > 30" class="muted small">…і ще {{ preview.count - 30 }}</p>
       </div>
@@ -130,7 +133,11 @@ function format() {
         <h3>Формат</h3>
         <p>Масив запитань або об’єкт <code>{ "topic", "grade", "questions": [...] }</code>.</p>
         <p>Варіанти — рядки або об’єкти <code>{ "text", "image", "correct" }</code>. Правильні відповіді можна вказати полем <code>"answer": 0</code> або <code>"answers": [0, 2]</code> (нумерація з нуля).</p>
-        <p class="mb0">Тип визначається автоматично: кілька правильних → <code>multiple</code>.</p>
+        <p>Тип визначається автоматично: кілька правильних → <code>multiple</code>.</p>
+        <p><b>Ввести відповідь:</b> <code>"type": "text", "accepted": ["8", "вісім"]</code> або просто <code>"answer": "8"</code>.</p>
+        <p><b>Упорядкування:</b> <code>"type": "order"</code>, варіанти — у правильному порядку.</p>
+        <p><b>Відповідність:</b> <code>"pairs": [["Україна", "Київ"], …]</code>, зайві — <code>"extra": ["Прага"]</code>.</p>
+        <p class="mb0"><b>Код:</b> <code>"code": "print(2 ** 3)"</code>; <code>"mono": true</code> — варіанти моноширинним шрифтом.</p>
       </div>
     </aside>
   </div>

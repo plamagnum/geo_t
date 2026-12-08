@@ -1,20 +1,30 @@
 import mongoose from "mongoose";
 import { SUBJECTS } from "../config.js";
+import { QUESTION_TYPES } from "../services/questionTypes.js";
 
 const optionSchema = new mongoose.Schema({
   text: { type: String, default: "", maxlength: 2000 },
   image: { type: String, default: "" },
-  correct: { type: Boolean, default: false }
+  correct: { type: Boolean, default: false },
+  // Для типу match — права частина пари.
+  match: { type: String, default: "", maxlength: 500 }
 }, { _id: false });
 
 const questionSchema = new mongoose.Schema({
   topic: { type: mongoose.Schema.Types.ObjectId, ref: "Topic", default: null, index: true },
   subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
   grade: { type: Number, default: null, index: true },
-  type: { type: String, enum: ["single", "multiple"], default: "single" },
+  type: { type: String, enum: QUESTION_TYPES, default: "single" },
   text: { type: String, required: true, maxlength: 5000 },
   image: { type: String, default: "" },
-  options: { type: [optionSchema], validate: (v) => v.length >= 2 },
+  // Фрагмент коду під текстом запитання (моноширинним шрифтом).
+  code: { type: String, default: "", maxlength: 10000 },
+  // Варіанти показувати моноширинним шрифтом (рядки коду).
+  mono: { type: Boolean, default: false },
+  options: { type: [optionSchema], default: [] },
+  // Тип text: правильні відповіді.
+  accepted: { type: [String], default: [] },
+  caseSensitive: { type: Boolean, default: false },
   explanation: { type: String, default: "", maxlength: 5000 },
   points: { type: Number, default: 1, min: 0.5, max: 10 },
   source: { url: String, job: { type: mongoose.Schema.Types.ObjectId, ref: "ParseJob" } }

@@ -103,7 +103,9 @@ router.get("/attempts/:id", ah(async (req, res) => {
   res.json({ attempt: await attemptView(sub, test), title: assignment.title || test.title });
 }));
 
-const answersSchema = z.object({ answers: z.record(z.string(), z.array(z.number().int())) });
+// Відповідь: індекси варіантів (для match — −1 означає «не обрано») або текст.
+const answerValue = z.union([z.array(z.number().int().min(-1)).max(50), z.string().max(500)]);
+const answersSchema = z.object({ answers: z.record(z.string(), answerValue) });
 
 router.put("/attempts/:id/answers", ah(async (req, res) => {
   let sub = await loadOwnSubmission(req);
@@ -117,7 +119,7 @@ router.post("/attempts/:id/next", ah(async (req, res) => {
   let sub = await loadOwnSubmission(req);
   const { test } = await testFor(sub);
   if (timerOf(test).mode !== "perQuestion") throw new HttpError(400, "Цей тест не має таймера на запитання");
-  const { question, selected } = parse(z.object({ question: z.string(), selected: z.array(z.number().int()).default([]) }), req.body);
+  const { question, selected } = parse(z.object({ question: z.string(), selected: answerValue.default([]) }), req.body);
   sub = await advanceAttempt(sub, test, question, selected);
   res.json({ attempt: await attemptView(sub, test) });
 }));

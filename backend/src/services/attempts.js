@@ -1,7 +1,8 @@
 import { Question, Submission, Test } from "../models/index.js";
 import { HttpError } from "../middleware/errors.js";
 import { config } from "../config.js";
-import { scoreQuestion, toMark, shuffle } from "./scoring.js";
+import { toMark, shuffle } from "./scoring.js";
+import { initialItem, cleanAnswer, scoreQuestion, questionView } from "./questionTypes.js";
 import { snapshot } from "./visibility.js";
 
 const graceMs = () => config.timerGraceSeconds * 1000;
@@ -28,14 +29,11 @@ export async function startTestAttempt(assignment, student, now = new Date()) {
   if (attempts >= test.settings.maxAttempts) throw new HttpError(409, "Спроби вичерпано");
   const last = await Submission.findOne({ assignment: assignment._id, student: student._id }).sort({ attempt: -1 }).select("attempt");
 
-  const questions = await Question.find({ _id: { $in: test.questions } }).select("options");
+  const questions = await Question.find({ _id: { $in: test.questions } }).select("options type");
   const byId = new Map(questions.map((q) => [String(q._id), q]));
   let order = test.questions.filter((id) => byId.has(String(id)));
   if (test.settings.shuffleQuestions) order = shuffle(order);
-  const items = order.map((id) => {
-    const indices = byId.get(String(id)).options.map((_, i) => i);
-    return { question: id, optionOrder: test.settings.shuffleOptions ? shuffle(indices) : indices, selected: [] };
-  });
+  const items = order.map((id) => initialItem(byId.get(String(id)), test.settings.shuffleOptions));
   const timer = timerOf(test);
   return Submission.create({
     assignment: assignment._id,
@@ -72,12 +70,13 @@ export async function syncAttempt(sub, test, now = new Date()) {
   return sub;
 }
 
-const cleanSelection = (selected, optionCount, type) => {
-  const unique = [...new Set((selected || []).map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < optionCount);
-  return type === "single" ? unique.slice(0, 1) : unique;
+const applyAnswer = (item, q, value) => {
+  const { selected, text } = cleanAnswer(q, value);
+  item.selected = selected;
+  item.text = text;
 };
 
-// answers: { [questionId]: [індекси варіантів у вихідному порядку] }
+// answers: { [questionId]: індекси варіантів у вихідному порядку або рядок (тип text) }
 export async function saveAnswers(sub, test, answers, now = new Date()) {
   sub = await syncAttempt(sub, test, now);
   if (sub.status !== "in_progress") throw new HttpError(409, "Час вичерпано — тест уже здано");
@@ -89,7 +88,7 @@ export async function saveAnswers(sub, test, answers, now = new Date()) {
     if (!(key in answers)) return;
     if (timer.mode === "perQuestion" && index !== sub.cursor) return;
     const q = byId.get(key);
-    if (q) item.selected = cleanSelection(answers[key], q.options.length, q.type);
+    if (q) applyAnswer(item, q, answers[key]);
   });
   sub.markModified("items");
   await sub.save();
@@ -97,13 +96,13 @@ export async function saveAnswers(sub, test, answers, now = new Date()) {
 }
 
 // Лише для режиму perQuestion: зберегти відповідь на поточне запитання й перейти далі.
-export async function advanceAttempt(sub, test, questionId, selected, now = new Date()) {
+export async function advanceAttempt(sub, test, questionId, answer, now = new Date()) {
   sub = await syncAttempt(sub, test, now);
   if (sub.status !== "in_progress") return sub;
   const item = sub.items[sub.cursor];
   if (!item || String(item.question) !== String(questionId)) return sub;
   const q = await Question.findById(item.question).select("options type");
-  if (q) item.selected = cleanSelection(selected, q.options.length, q.type);
+  if (q) applyAnswer(item, q, answer);
   sub.cursor += 1;
   sub.cursorStartedAt = now;
   sub.markModified("items");
@@ -126,7 +125,7 @@ export async function finalizeAttempt(sub, { auto = false, now = new Date() } = 
       item.correct = false;
       return;
     }
-    const result = scoreQuestion(q, item.selected);
+    const result = scoreQuestion(q, item);
     item.score = result.score;
     item.points = result.points;
     item.correct = result.correct;
@@ -173,23 +172,8 @@ export async function attemptView(sub, test, now = new Date()) {
     total: sub.items.length,
     questions: visible.map(({ item, index }) => {
       const q = byId.get(String(item.question));
-      if (!q) return { id: item.question, index, missing: true, text: "Запитання видалено", options: [], selected: [] };
-      return {
-        id: q._id,
-        index,
-        type: q.type,
-        text: q.text,
-        image: q.image,
-        points: q.points,
-        selected: item.selected,
-        options: item.optionOrder.filter((i) => q.options[i]).map((i) => ({
-          id: i,
-          text: q.options[i].text,
-          image: q.options[i].image,
-          ...(reveal ? { correct: q.options[i].correct } : {})
-        })),
-        ...(reveal ? { explanation: q.explanation, score: item.score, correct: item.correct } : {})
-      };
+      if (!q) return { id: item.question, index, missing: true, text: "Запитання видалено", options: [], selected: [], answerText: "" };
+      return { ...questionView(q, item, { reveal }), index };
     })
   };
   if (finished && test.settings.showResults !== "none") {
