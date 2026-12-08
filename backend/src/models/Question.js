@@ -10,6 +10,14 @@ const optionSchema = new mongoose.Schema({
   match: { type: String, default: "", maxlength: 500 }
 }, { _id: false });
 
+// Тип program: тест — вхідні дані (stdin) і очікуваний вивід.
+const testCaseSchema = new mongoose.Schema({
+  input: { type: String, default: "", maxlength: 10000 },
+  output: { type: String, default: "", maxlength: 10000 },
+  // Прихований тест: учень бачить лише, пройдено чи ні.
+  hidden: { type: Boolean, default: false }
+}, { _id: false });
+
 const questionSchema = new mongoose.Schema({
   topic: { type: mongoose.Schema.Types.ObjectId, ref: "Topic", default: null, index: true },
   subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
@@ -25,6 +33,10 @@ const questionSchema = new mongoose.Schema({
   // Тип text: правильні відповіді.
   accepted: { type: [String], default: [] },
   caseSensitive: { type: Boolean, default: false },
+  // Тип program: початковий код у редакторі, еталонний розв'язок (лише для вчителя) і тести.
+  starter: { type: String, default: "", maxlength: 20000 },
+  solution: { type: String, default: "", maxlength: 20000 },
+  tests: { type: [testCaseSchema], default: [] },
   explanation: { type: String, default: "", maxlength: 5000 },
   points: { type: Number, default: 1, min: 0.5, max: 10 },
   source: { url: String, job: { type: mongoose.Schema.Types.ObjectId, ref: "ParseJob" } }

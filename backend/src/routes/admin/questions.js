@@ -11,7 +11,8 @@ const router = Router();
 // Поля моделі Question з результату normalizeQuestion.
 const questionFields = (q) => ({
   text: q.text, type: q.type, image: q.image, code: q.code, mono: q.mono, options: q.options,
-  accepted: q.accepted, caseSensitive: q.caseSensitive, explanation: q.explanation, points: q.points
+  accepted: q.accepted, caseSensitive: q.caseSensitive, starter: q.starter, solution: q.solution, tests: q.tests,
+  explanation: q.explanation, points: q.points
 });
 
 function listFilter(query) {
@@ -45,7 +46,12 @@ router.get("/export", ah(async (req, res) => {
       ...(q.image ? { image: q.image } : {}),
       ...(q.code ? { code: q.code } : {}),
       ...(q.mono ? { mono: true } : {}),
-      ...(q.type === "text" ? { accepted: q.accepted, ...(q.caseSensitive ? { caseSensitive: true } : {}) } : {
+      ...(q.type === "program" ? {
+        ...(q.starter ? { starter: q.starter } : {}),
+        ...(q.solution ? { solution: q.solution } : {}),
+        tests: q.tests.map((t) => ({ input: t.input, output: t.output, ...(t.hidden ? { hidden: true } : {}) }))
+      } : {}),
+      ...(q.type === "program" ? {} : q.type === "text" ? { accepted: q.accepted, ...(q.caseSensitive ? { caseSensitive: true } : {}) } : {
         options: q.options.map((o) => ({
           text: o.text,
           ...(o.image ? { image: o.image } : {}),

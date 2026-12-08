@@ -376,3 +376,32 @@ input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospa
 }
 .code-block.small-code { font-size: .8rem; padding: 6px 10px; margin: 4px 0; max-height: 120px; }
 .opts .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
+
+/* Завдання з програмування */
+.code-editor { border: 1.5px solid #c9d6cd; border-radius: 10px; overflow: hidden; background: #fff; }
+.code-editor:focus-within { border-color: var(--accent); outline: 3px solid rgba(46, 125, 79, .25); }
+.code-editor.readonly { background: #f7faf8; }
+.code-editor .cm-editor { max-height: 60vh; }
+.code-editor .cm-editor.cm-focused { outline: none; }
+.code-editor .cm-error-line { background: #fde4e1; }
+.code-editor-fallback { margin: 0; padding: 6px 10px 6px 42px; font: 15px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow-x: auto; min-height: 6em; }
+.program { display: grid; gap: 10px; }
+.program-bar { min-height: 24px; }
+.program-actions { gap: 8px; }
+.console { padding: 10px 12px; border-radius: 10px; background: #1c2721; color: #dfe9e2; }
+.console pre { margin: 0; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.console .console-err { color: #ffb4a9; }
+.console .console-hint { margin: 8px 0 0; color: #ffe08a; font-size: .92rem; }
+.console .muted { color: #9fb3a6; }
+.program-tests { display: grid; gap: 8px; }
+.test-case { padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff; }
+.test-case.ok { border-color: var(--accent); background: #f3faf5; }
+.test-case.bad { border-color: var(--bad); background: #fdf5f4; }
+.test-io { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 6px; }
+.test-io pre { margin: 2px 0 0; padding: 6px 8px; border-radius: 8px; background: #f2f5f3; font: 13.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
+.test-io pre.console-err { color: var(--bad); background: var(--bad-light); }
+.spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.test-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; background: #fff; }
+.test-edit textarea { font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-height: 60px; }
+@media (max-width: 640px) { .test-edit { grid-template-columns: 1fr; } }

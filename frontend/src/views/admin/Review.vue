@@ -45,6 +45,18 @@ async function save(status) {
   } catch (e) { notifyError(e); } finally { busy.value = false; }
 }
 
+// Завдання з програмування: зарахувати результати перевірки у браузері вчителя.
+async function applyRecheck(item, passed) {
+  try {
+    const res = await api.post(`/api/admin/submissions/${sub.value.id}/recheck`, { question: item.view.id, passed });
+    const fresh = (await api.get(`/api/admin/submissions/${sub.value.id}`)).submission;
+    sub.value.items = fresh.items;
+    Object.assign(sub.value, { score: fresh.score, percent: fresh.percent, mark: fresh.mark });
+    form.value.mark = res.mark;
+    notify(`Бали перераховано: ${res.score} з ${fresh.maxScore}`);
+  } catch (e) { notifyError(e); }
+}
+
 async function nextToCheck() {
   try {
     const res = await api.get("/api/admin/submissions", { status: "submitted", limit: 5 });
@@ -92,7 +104,7 @@ async function remove() {
         <template v-if="sub.kind === 'test'">
           <div v-if="sub.status === 'in_progress'" class="alert alert-info">Учень ще виконує тест.</div>
           <template v-for="(item, i) in sub.items" :key="i">
-            <QuestionView v-if="item.view" :question="item.view" :number="i + 1" :answer="answerOf(item.view)" review answer-label="відповідь учня" />
+            <QuestionView v-if="item.view" :question="item.view" :number="i + 1" :answer="answerOf(item.view)" review teacher answer-label="відповідь учня" @recheck="applyRecheck(item, $event)" />
             <article v-else class="question"><p class="muted mb0">{{ i + 1 }}. Запитання було видалено з банку.</p></article>
           </template>
         </template>

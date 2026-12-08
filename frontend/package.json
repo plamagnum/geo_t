@@ -4,11 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-pyodide.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-pyodide.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "codemirror": "^6.0.2",
+    "pyodide": "^314.0.8",
     "vanilla-jsoneditor": "^3.13.1",
     "vue": "^3.5.47",
     "vue-router": "^5.6.1"

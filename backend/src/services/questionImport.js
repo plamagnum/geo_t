@@ -32,6 +32,14 @@ export const questionInput = z.object({
   // Тип match: пари [ліва, права] і зайві праві частини.
   pairs: z.array(z.tuple([z.string(), z.string()])).max(20).optional(),
   extra: z.array(z.string()).max(10).optional(),
+  // Тип program: початковий код, еталонний розв'язок, тести (вхід → очікуваний вивід).
+  starter: z.string().max(20000).optional().default(""),
+  solution: z.string().max(20000).optional().default(""),
+  tests: z.array(z.object({
+    input: z.string().max(10000).optional().default(""),
+    output: z.string().max(10000),
+    hidden: z.boolean().optional().default(false)
+  })).max(30).optional(),
   explanation: z.string().max(5000).optional().default(""),
   points: z.coerce.number().min(0.5).max(10).optional().default(1),
   topic: z.string().max(200).optional(),
@@ -65,6 +73,7 @@ export function normalizeQuestion(raw, index = 0) {
     options = [...data.pairs.map(([text, match]) => ({ text, image: "", correct: false, match })), ...(data.extra || []).map((match) => ({ text: "", image: "", correct: false, match }))];
   }
   const type = data.type
+    || (data.tests?.length ? "program" : null)
     || (data.pairs?.length || options.some((o) => o.match) ? "match"
       : (data.accepted?.length || (marked.length && marked.every((m) => typeof m === "string")) || (!options.length && marked.length)) ? "text"
         : null);
@@ -79,8 +88,17 @@ export function normalizeQuestion(raw, index = 0) {
     grade: data.grade ?? null,
     options: [],
     accepted: [],
-    caseSensitive: false
+    caseSensitive: false,
+    starter: "",
+    solution: "",
+    tests: []
   };
+
+  if (type === "program") {
+    const tests = data.tests || [];
+    if (!tests.length) fail("додайте хоча б один тест (tests: [{ input, output }])");
+    return { ...base, type, mono: false, starter: data.starter, solution: data.solution, tests };
+  }
 
   if (type === "text") {
     const accepted = [...new Set([...(data.accepted || []), ...marked].map((a) => String(a).trim()).filter(Boolean))];

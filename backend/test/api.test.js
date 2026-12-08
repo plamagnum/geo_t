@@ -335,6 +335,7 @@ test("нові типи запитань: текст, порядок, відпо
   assert.equal(qs[2].matches.length, 3);
   assert.equal(qs[2].options.length, 2);
   const byText = Object.fromEntries(qs[2].matches.map((m) => [m.text, m.id]));
+  // Ліві частини можуть бути перемішані: id варіанта — його індекс у запитанні ("5" — 0, "'5'" — 1).
   const answers = {
     [qs[0].id]: " 6 ",
     [qs[1].id]: [1, 0, 2],
@@ -348,15 +349,63 @@ test("нові типи запитань: текст, порядок, відпо
   assert.equal(r.questions[0].answerText, " 6 ");
   assert.deepEqual(r.questions[0].accepted, ["6"]);
   assert.deepEqual(r.questions[1].correctOrder, [0, 1, 2]);
-  assert.deepEqual(r.questions[2].options.map((o) => o.matchCorrect), [true, false]);
+  assert.deepEqual(Object.fromEntries(r.questions[2].options.map((o) => [o.text, o.matchCorrect])), { 5: true, "'5'": false });
 
   const subs = await admin.get(`/api/admin/submissions?student=${user.id}`);
   const detail = await admin.get(`/api/admin/submissions/${subs.body.submissions[0].id}`);
   assert.equal(detail.body.submission.items[1].view.type, "order");
-  assert.equal(detail.body.submission.items[2].view.options[0].correctMatch, "int");
+  assert.equal(detail.body.submission.items[2].view.options.find((o) => o.text === "5").correctMatch, "int");
 
   const exported = await admin.get("/api/admin/questions/export?subject=informatics");
   const match = exported.body.questions.find((q) => q.type === "match");
   assert.deepEqual(match.options.map((o) => o.match), ["int", "str", "list"]);
   assert.deepEqual(exported.body.questions.find((q) => q.type === "text").accepted, ["6"]);
+});
+
+test("завдання з програмування: збереження коду, бали за тестами, перевірка вчителем", async () => {
+  const imp = await admin.post("/api/admin/questions/import").send({
+    subject: "informatics",
+    testTitle: "Python: програми",
+    data: [{
+      text: "Виведіть подвоєне число", starter: "n = int(input())\n", solution: "n = int(input())\nprint(n * 2)", points: 4,
+      tests: [{ input: "2", output: "4" }, { input: "5", output: "10" }, { input: "-1", output: "-2", hidden: true }, { input: "0", output: "0", hidden: true }]
+    }]
+  });
+  assert.equal(imp.status, 201, imp.text);
+  const testDoc = imp.body.test;
+  await admin.put(`/api/admin/tests/${testDoc._id}`).send({ title: testDoc.title, subject: "informatics", questions: testDoc.questions, settings: { showResults: "full" } });
+  const { agent: student, user } = await registerStudent(app, "coder1", 9);
+  const a = await admin.post("/api/admin/assignments").send({ kind: "test", test: testDoc._id, targets: { students: [user.id] } });
+  const start = await student.post(`/api/student/assignments/${a.body.assignment._id}/start`);
+  const q = start.body.attempt.questions[0];
+  assert.equal(q.type, "program");
+  assert.equal(q.starter, "n = int(input())\n");
+  assert.equal(q.tests.length, 4);
+  assert.equal(q.solution, undefined);
+  const code = "n = int(input())\nprint(n + n if n > 0 else 0)";
+  const save = await student.put(`/api/student/attempts/${start.body.attempt.id}/answers`).send({ answers: { [q.id]: { code, passed: [true, true, false, true] } } });
+  assert.equal(save.status, 200, save.text);
+  const again = await student.get(`/api/student/attempts/${start.body.attempt.id}`);
+  assert.equal(again.body.attempt.questions[0].answerText, code);
+  assert.deepEqual(again.body.attempt.questions[0].passed, [true, true, false, true]);
+  const done = await student.post(`/api/student/attempts/${start.body.attempt.id}/submit`);
+  assert.equal(done.body.attempt.score, 3);
+  assert.equal(done.body.attempt.questions[0].solution, undefined);
+
+  const subs = await admin.get(`/api/admin/submissions?student=${user.id}`);
+  const id = subs.body.submissions[0].id;
+  const detail = await admin.get(`/api/admin/submissions/${id}`);
+  assert.equal(detail.body.submission.items[0].view.solution, "n = int(input())\nprint(n * 2)");
+  // Вчитель перезапустив тести: насправді пройдено лише 2 з 4.
+  const re = await admin.post(`/api/admin/submissions/${id}/recheck`).send({ question: q.id, passed: [true, true, false, false] });
+  assert.equal(re.status, 200, re.text);
+  assert.equal(re.body.score, 2);
+  assert.equal(re.body.mark, 6);
+  assert.equal((await admin.post(`/api/admin/submissions/${id}/recheck`).send({ question: q.id, passed: [true] })).status, 400);
+
+  const exported = await admin.get("/api/admin/questions/export?subject=informatics");
+  const prog = exported.body.questions.find((x) => x.type === "program");
+  assert.equal(prog.tests.length, 4);
+  assert.equal(prog.tests[2].hidden, true);
+  assert.equal(prog.options, undefined);
 });

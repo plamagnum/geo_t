@@ -1,9 +1,10 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref, defineAsyncComponent } from "vue";
 import ImageInput from "./ImageInput.vue";
 import Icon from "./Icon.vue";
 import { GRADES, SUBJECTS, topicsFor, topicTitle } from "../lookups.js";
 import { QUESTION_TYPES } from "../questionTypes.js";
+const CodeEditor = defineAsyncComponent(() => import("./CodeEditor.vue"));
 
 // v-model — об'єкт запитання { text, image, code, mono, type, options[], accepted[], caseSensitive, explanation, points, topic, grade, subject }.
 // Для типу match: варіант з текстом/зображенням — ліва частина пари, match — права;
@@ -29,6 +30,11 @@ function setType(type) {
     q.value.options.forEach((o, k) => { o.correct = k === first; });
   }
   if (type === "text" && !q.value.accepted?.length) q.value.accepted = [""];
+  if (type === "program") {
+    if (!q.value.tests?.length) q.value.tests = [blankTest(), blankTest()];
+    if (!q.value.subject || q.value.subject === "geography") q.value.subject = "informatics";
+    return;
+  }
   if (type === "match" && prev !== "match") q.value.options.forEach((o) => { o._extra = false; });
   while (type !== "text" && q.value.options.length < 2) q.value.options.push(blankOption());
   // Для впорядкування й коду зручний моноширинний шрифт.
@@ -46,6 +52,26 @@ function move(o, d) {
   [list[i], list[j]] = [list[j], list[i]];
 }
 const addAccepted = () => q.value.accepted.push("");
+
+// --- Програма: тести й автозаповнення очікуваного виводу еталонним розв'язком.
+const blankTest = () => ({ input: "", output: "", hidden: false });
+const addTest = () => q.value.tests.push(blankTest());
+const removeTest = (i) => q.value.tests.splice(i, 1);
+const filling = ref("");
+const fillReport = ref(null);
+async function fillOutputs() {
+  const { runPython, TEST_TIMEOUT } = await import("../python/runner.js");
+  filling.value = "Завантажую Python…";
+  const errors = [];
+  for (const [i, t] of q.value.tests.entries()) {
+    filling.value = `Тест ${i + 1} з ${q.value.tests.length}…`;
+    const r = await runPython(q.value.solution, t.input, { timeout: TEST_TIMEOUT });
+    if (r.error) errors.push(`Тест ${i + 1}: ${r.error.split("\n").at(-1)}`);
+    else t.output = r.stdout.replace(/\s+$/, "");
+  }
+  filling.value = "";
+  fillReport.value = errors.length ? { ok: false, text: errors.join("\n") } : { ok: true, text: `Очікуваний вивід заповнено для ${q.value.tests.length} тестів.` };
+}
 const removeAccepted = (i) => q.value.accepted.splice(i, 1);
 </script>
 
@@ -57,6 +83,7 @@ export function blankQuestion(extra = {}) {
   return {
     subject: defaultSubject(), text: "", image: "", code: "", mono: false, type: "single",
     options: [option(true), option(), option(), option()], accepted: [""], caseSensitive: false,
+    starter: "", solution: "", tests: [],
     explanation: "", points: 1, topic: null, grade: null, ...extra
   };
 }
@@ -66,6 +93,7 @@ export function questionToForm(q) {
   return {
     _id: q._id, subject: q.subject || "geography", text: q.text, image: q.image || "", code: q.code || "", mono: Boolean(q.mono),
     type: q.type, caseSensitive: Boolean(q.caseSensitive), accepted: q.accepted?.length ? [...q.accepted] : [""],
+    starter: q.starter || "", solution: q.solution || "", tests: (q.tests || []).map((t) => ({ input: t.input || "", output: t.output || "", hidden: Boolean(t.hidden) })),
     options: (q.options || []).map((o) => ({ text: o.text || "", image: o.image || "", correct: Boolean(o.correct), match: o.match || "", _extra: q.type === "match" && !(o.text || "").trim() && !o.image })),
     explanation: q.explanation || "", points: q.points, topic: q.topic?._id || q.topic || null, grade: q.grade ?? null
   };
@@ -77,12 +105,17 @@ export function formToBody(form) {
   const filled = (o) => (o.text || "").trim() || o.image;
   let options = q.options;
   if (q.type === "match") options = options.filter((o) => (o._extra ? o.match.trim() : filled(o) || o.match.trim()));
-  else if (q.type !== "text") options = options.filter(filled);
+  else if (q.type !== "text" && q.type !== "program") options = options.filter(filled);
   else options = [];
+  const program = q.type === "program";
   return {
     ...q,
     options: options.map(({ _extra, ...o }) => (_extra ? { ...o, text: "", image: "" } : o)),
-    accepted: q.type === "text" ? q.accepted.map((a) => a.trim()).filter(Boolean) : []
+    accepted: q.type === "text" ? q.accepted.map((a) => a.trim()).filter(Boolean) : [],
+    starter: program ? q.starter : "",
+    solution: program ? q.solution : "",
+    tests: program ? q.tests.filter((t) => t.input.trim() || t.output.trim()) : [],
+    ...(program ? { mono: false } : {})
   };
 }
 </script>
@@ -171,7 +204,36 @@ export function formToBody(form) {
       </div>
     </div>
 
-    <label v-if="q.type !== 'text'" class="check"><input v-model="q.mono" type="checkbox"> Варіанти — код (моноширинний шрифт, відступи зберігаються)</label>
+    <!-- Програма -->
+    <div v-else-if="q.type === 'program'" class="stack">
+      <div>
+        <span class="label">Початковий код у редакторі учня <span class="muted small">(необов’язково — заготовка, коментарі-підказки)</span></span>
+        <CodeEditor v-model="q.starter" :min-lines="4" label="Початковий код" />
+      </div>
+      <details class="code-details" :open="Boolean(q.solution)">
+        <summary>Еталонний розв'язок <span class="muted small">(бачите лише ви; допомагає заповнити очікуваний вивід)</span></summary>
+        <CodeEditor v-model="q.solution" :min-lines="5" label="Еталонний розв'язок" />
+      </details>
+      <div>
+        <span class="label">Тести: вхідні дані (кожне значення для input() з нового рядка) → очікуваний вивід</span>
+        <div v-for="(t, i) in q.tests" :key="i" class="test-edit">
+          <label class="field"><span class="small muted">Тест {{ i + 1 }}: вхід</span><textarea v-model="t.input" rows="2" spellcheck="false" placeholder="5" /></label>
+          <label class="field"><span class="small muted">Очікуваний вивід</span><textarea v-model="t.output" rows="2" spellcheck="false" placeholder="25" /></label>
+          <div class="stack" style="gap: 6px; padding-top: 22px">
+            <label class="check small" title="Учень бачить лише, пройдено тест чи ні"><input v-model="t.hidden" type="checkbox"> прихований</label>
+            <button class="btn btn-sm btn-icon btn-danger" type="button" title="Видалити тест" :disabled="q.tests.length <= 1" @click="removeTest(i)"><Icon name="trash" :size="16" /></button>
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" type="button" :disabled="q.tests.length >= 30" @click="addTest"><Icon name="plus" :size="16" /> Додати тест</button>
+          <button class="btn btn-sm" type="button" :disabled="!q.solution.trim() || Boolean(filling)" @click="fillOutputs"><Icon name="play" :size="16" /> {{ filling || "Заповнити вивід з еталонного розв'язку" }}</button>
+        </div>
+        <pre v-if="fillReport" class="alert small" :class="fillReport.ok ? 'alert-ok' : 'alert-error'" style="white-space: pre-wrap; margin-top: 8px">{{ fillReport.text }}</pre>
+        <p class="hint">Вивід порівнюється без пробілів у кінці рядків і порожніх рядків наприкінці. Текст підказок у input("…") не враховується. Бал — частка пройдених тестів. Прихованими тестами зручно перевіряти «граничні» випадки (0, від’ємні числа), щоб учні не підганяли відповідь.</p>
+      </div>
+    </div>
+
+    <label v-if="q.type !== 'text' && q.type !== 'program'" class="check"><input v-model="q.mono" type="checkbox"> Варіанти — код (моноширинний шрифт, відступи зберігаються)</label>
     <label class="field"><span>Пояснення (показується учням у розборі)</span><textarea v-model="q.explanation" rows="2" maxlength="5000" /></label>
     <div class="grid grid-4">
       <label class="field"><span>Предмет</span>

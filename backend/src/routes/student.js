@@ -104,7 +104,12 @@ router.get("/attempts/:id", ah(async (req, res) => {
 }));
 
 // Відповідь: індекси варіантів (для match — −1 означає «не обрано») або текст.
-const answerValue = z.union([z.array(z.number().int().min(-1)).max(50), z.string().max(500)]);
+const answerValue = z.union([
+  z.array(z.number().int().min(-1)).max(50),
+  z.string().max(500),
+  // Тип program: код і результати тестів (null — код змінено після перевірки).
+  z.object({ code: z.string().max(20000), passed: z.array(z.boolean()).max(50).nullable().optional() })
+]);
 const answersSchema = z.object({ answers: z.record(z.string(), answerValue) });
 
 router.put("/attempts/:id/answers", ah(async (req, res) => {

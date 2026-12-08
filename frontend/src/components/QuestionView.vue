@@ -3,19 +3,22 @@
 // answer — масив індексів (single/multiple/order/match) або рядок (text).
 import { ref, computed } from "vue";
 import Lightbox from "./Lightbox.vue";
+import ProgramTask from "./ProgramTask.vue";
 import { isAnswered } from "../questionTypes.js";
 
 const props = defineProps({
   question: { type: Object, required: true },
   number: { type: Number, default: 1 },
-  answer: { type: [Array, String], default: () => [] },
+  answer: { type: [Array, String, Object], default: () => [] },
   disabled: { type: Boolean, default: false },
   // Режим розбору: показати правильні/неправильні.
   review: { type: Boolean, default: false },
   // Підпис біля відповіді в режимі розбору («відповідь учня» для вчителя).
-  answerLabel: { type: String, default: "" }
+  answerLabel: { type: String, default: "" },
+  // Розбір для вчителя (завдання з програмування: перевірити ще раз).
+  teacher: { type: Boolean, default: false }
 });
-const emit = defineEmits(["update:answer"]);
+const emit = defineEmits(["update:answer", "recheck"]);
 const zoom = ref("");
 const q = computed(() => props.question);
 const locked = computed(() => props.disabled || props.review);
@@ -26,7 +29,8 @@ const HINTS = {
   multiple: "Оберіть усі правильні відповіді",
   text: "Введіть відповідь",
   order: "Розставте в правильному порядку (кнопками ↑ ↓)",
-  match: "Для кожного елемента оберіть відповідність"
+  match: "Для кожного елемента оберіть відповідність",
+  program: "Напишіть програму, запустіть її й натисніть «Перевірити»"
 };
 
 // --- single / multiple
@@ -137,6 +141,12 @@ const answered = computed(() => isAnswered(q.value, props.answer));
         </ol>
       </template>
     </div>
+
+    <!-- Програма -->
+    <ProgramTask
+      v-else-if="question.type === 'program'" :question="question" :answer="typeof answer === 'object' && !Array.isArray(answer) ? answer : null"
+      :disabled="disabled" :review="review" :teacher="teacher" @update:answer="emit('update:answer', $event)" @recheck="emit('recheck', $event)"
+    />
 
     <!-- Відповідність -->
     <div v-else-if="question.type === 'match'" class="match-list">

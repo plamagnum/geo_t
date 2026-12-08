@@ -4,7 +4,8 @@ import { z } from "zod";
 import { Submission, Question, Assignment, Test, MapWork, User } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { syncAttempt } from "../../services/attempts.js";
-import { questionView } from "../../services/questionTypes.js";
+import { questionView, scoreQuestion } from "../../services/questionTypes.js";
+import { toMark } from "../../services/scoring.js";
 import { removeUpload } from "../../services/uploads.js";
 import { pageParams, subjectFilter } from "./common.js";
 import { normalizeLetter, SUBJECT_TITLES } from "../../config.js";
@@ -129,7 +130,7 @@ router.get("/:id", ah(async (req, res) => {
     result.items = sub.items.map((item) => {
       const q = byId.get(String(item.question));
       return {
-        view: q ? questionView(q, item, { reveal: true }) : null,
+        view: q ? questionView(q, item, { reveal: true, teacher: true }) : null,
         selected: item.selected,
         correct: item.correct,
         score: item.score,
@@ -163,6 +164,31 @@ router.patch("/:id", ah(async (req, res) => {
   }
   await sub.save();
   res.json({ submission: row(await populateList(Submission.findById(sub._id)), await schoolNames([String(sub.school)])) });
+}));
+
+// Програми учнів виконуються в їхньому браузері. Вчитель може перезапустити тести у своєму
+// браузері й зарахувати отримані результати: бали за запитання й за роботу перераховуються.
+router.post("/:id/recheck", ah(async (req, res) => {
+  const { question, passed } = parse(z.object({ question: z.string(), passed: z.array(z.boolean()).max(50) }), req.body);
+  const sub = await Submission.findById(req.params.id);
+  if (!sub || sub.kind !== "test") throw notFound("Роботу");
+  if (sub.status === "in_progress") throw new HttpError(409, "Учень ще виконує тест");
+  const item = sub.items.find((i) => String(i.question) === question);
+  const q = item && await Question.findById(question);
+  if (!q || q.type !== "program") throw new HttpError(400, "Це не завдання з програмуванням");
+  if (passed.length !== q.tests.length) throw new HttpError(400, "Кількість результатів не збігається з кількістю тестів");
+  item.passed = passed;
+  const result = scoreQuestion(q, item);
+  Object.assign(item, { score: result.score, points: result.points, correct: result.correct });
+  const score = sub.items.reduce((sum, i) => sum + (i.score || 0), 0);
+  const autoMarkBefore = toMark(sub.percent ?? 0);
+  sub.score = Math.round(score * 100) / 100;
+  sub.percent = sub.maxScore ? Math.round(score / sub.maxScore * 1000) / 10 : 0;
+  // Якщо оцінку не змінювали вручну — оновлюємо й її.
+  if (sub.mark === null || sub.mark === autoMarkBefore) sub.mark = toMark(sub.percent);
+  sub.markModified("items");
+  await sub.save();
+  res.json({ ok: true, score: sub.score, percent: sub.percent, mark: sub.mark });
 }));
 
 // Видалення роботи — учень зможе пройти тест або здати карту заново.

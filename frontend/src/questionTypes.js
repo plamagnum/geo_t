@@ -4,12 +4,16 @@ export const QUESTION_TYPES = {
   multiple: "Кілька відповідей",
   text: "Ввести відповідь",
   order: "Упорядкування",
-  match: "Відповідність"
+  match: "Відповідність",
+  program: "Програма (Python)"
 };
-export const TYPE_SHORT = { single: "одна", multiple: "кілька", text: "текст", order: "порядок", match: "пари" };
+export const TYPE_SHORT = { single: "одна", multiple: "кілька", text: "текст", order: "порядок", match: "пари", program: "програма" };
 
-// answer — масив індексів або рядок (тип text).
+const trimCode = (s) => String(s || "").replace(/\s+$/gm, "").trim();
+
+// answer — масив індексів, рядок (тип text) або { code, passed } (тип program).
 export function isAnswered(question, answer) {
+  if (question.type === "program") return Boolean(answer && trimCode(answer.code)) && trimCode(answer.code) !== trimCode(question.starter);
   if (question.type === "text") return typeof answer === "string" && answer.trim().length > 0;
   if (!Array.isArray(answer)) return false;
   if (question.type === "match") return answer.some((v) => v >= 0);
@@ -17,4 +21,11 @@ export function isAnswered(question, answer) {
 }
 
 // Початкове значення відповіді з даних спроби.
-export const answerOf = (q) => (q.type === "text" ? q.answerText || "" : [...(q.selected || [])]);
+export function answerOf(q) {
+  if (q.type === "text") return q.answerText || "";
+  if (q.type === "program") return { code: q.answerText || q.starter || "", passed: q.passed?.length ? [...q.passed] : null };
+  return [...(q.selected || [])];
+}
+
+// Програма змінилася після перевірки (або її ще не перевіряли)?
+export const needsCheck = (q, answer) => q.type === "program" && (q.tests || []).length > 0 && isAnswered(q, answer) && !answer.passed;

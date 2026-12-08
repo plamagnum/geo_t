@@ -9,6 +9,8 @@ const itemSchema = new mongoose.Schema({
   selected: [Number],
   // Тип text: введена відповідь.
   text: { type: String, default: "" },
+  // Тип program: text — код учня, passed — результати тестів (перевіряються в браузері).
+  passed: [Boolean],
   correct: Boolean,
   score: Number,
   points: Number

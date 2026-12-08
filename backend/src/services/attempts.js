@@ -71,17 +71,19 @@ export async function syncAttempt(sub, test, now = new Date()) {
 }
 
 const applyAnswer = (item, q, value) => {
-  const { selected, text } = cleanAnswer(q, value);
+  const { selected, text, passed = [] } = cleanAnswer(q, value);
   item.selected = selected;
   item.text = text;
+  item.passed = passed;
 };
+const ANSWER_FIELDS = "options type tests starter";
 
 // answers: { [questionId]: індекси варіантів у вихідному порядку або рядок (тип text) }
 export async function saveAnswers(sub, test, answers, now = new Date()) {
   sub = await syncAttempt(sub, test, now);
   if (sub.status !== "in_progress") throw new HttpError(409, "Час вичерпано — тест уже здано");
   const timer = timerOf(test);
-  const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } }).select("options type");
+  const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } }).select(ANSWER_FIELDS);
   const byId = new Map(questions.map((q) => [String(q._id), q]));
   sub.items.forEach((item, index) => {
     const key = String(item.question);
@@ -101,7 +103,7 @@ export async function advanceAttempt(sub, test, questionId, answer, now = new Da
   if (sub.status !== "in_progress") return sub;
   const item = sub.items[sub.cursor];
   if (!item || String(item.question) !== String(questionId)) return sub;
-  const q = await Question.findById(item.question).select("options type");
+  const q = await Question.findById(item.question).select(ANSWER_FIELDS);
   if (q) applyAnswer(item, q, answer);
   sub.cursor += 1;
   sub.cursorStartedAt = now;

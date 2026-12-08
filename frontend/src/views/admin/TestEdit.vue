@@ -7,6 +7,7 @@ import { GRADES, SUBJECTS, defaultSubject, loadTopics, topics, topicsFor, topicT
 import Modal from "../../components/Modal.vue";
 import QuestionForm, { blankQuestion, formToBody } from "../../components/QuestionForm.vue";
 import Icon from "../../components/Icon.vue";
+import { QUESTION_TYPES } from "../../questionTypes.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -160,7 +161,7 @@ async function saveNew() {
           <div v-for="(q, i) in chosen" :key="q._id" class="seq-item">
             <div style="flex: 1; min-width: 0">
               <b>{{ q.text }}</b>
-              <div class="muted small">{{ q.type === "multiple" ? "кілька відповідей" : "одна відповідь" }} · {{ q.points || 1 }} б.</div>
+              <div class="muted small">{{ (QUESTION_TYPES[q.type] || q.type).toLowerCase() }} · {{ q.points || 1 }} б.</div>
             </div>
             <button class="btn btn-sm btn-icon btn-ghost" type="button" title="Вище" :disabled="i === 0" @click="move(i, -1)">↑</button>
             <button class="btn btn-sm btn-icon btn-ghost" type="button" title="Нижче" :disabled="i === chosen.length - 1" @click="move(i, 1)">↓</button>
@@ -181,7 +182,8 @@ async function saveNew() {
             <input type="checkbox" :checked="chosenIds.has(q._id)" @change="toggle(q)">
             <div class="q-preview">
               <b>{{ q.text }}</b>
-              <div v-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted?.join(" / ") }}</span></div>
+              <div v-if="q.type === 'program'" class="opts"><span>тестів: {{ q.tests?.length || 0 }}</span></div>
+              <div v-else-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted?.join(" / ") }}</span></div>
               <div v-else class="opts"><span v-for="(o, k) in q.options" :key="k" :class="{ ok: o.correct }">{{ o.correct ? "✓" : q.type === "order" ? `${k + 1}.` : "•" }} {{ o.text || (o.image ? "[зображення]" : "") }}{{ o.match ? ` → ${o.match}` : "" }}</span></div>
             </div>
           </label>

@@ -5,15 +5,19 @@
 // text     — учень вводить слово або число (зокрема «що виведе програма»), правильні — accepted[];
 // order    — розставити варіанти в правильному порядку (варіанти зберігаються вже в правильному порядку);
 // match    — відповідність: кожному варіанту (text/image) відповідає option.match;
-//            варіант без text/image, але з match — зайва відповідь (дистрактор).
+//            варіант без text/image, але з match — зайва відповідь (дистрактор);
+// program  — програма на Python: учень пише код, він виконується в браузері (Pyodide)
+//            на тестах tests[]; бал — частка пройдених тестів.
+//            Код виконується на пристрої учня, тож вчитель може перезапустити тести в розборі.
 //
 // Відповідь учня в спробі (item): selected — числа (індекси варіантів), text — рядок.
 //   single/multiple: індекси обраних варіантів;
 //   order: індекси варіантів у порядку, який склав учень;
-//   match: selected[i] — індекс варіанта, чий match учень обрав для варіанта i (−1 — не обрано).
+//   match: selected[i] — індекс варіанта, чий match учень обрав для варіанта i (−1 — не обрано);
+//   program: text — код, passed[i] — чи пройдено тест i.
 import { shuffle } from "./scoring.js";
 
-export const QUESTION_TYPES = ["single", "multiple", "text", "order", "match"];
+export const QUESTION_TYPES = ["single", "multiple", "text", "order", "match", "program"];
 export const CHOICE_TYPES = ["single", "multiple"];
 
 export const hasLeft = (o) => Boolean((o.text || "").trim() || o.image);
@@ -70,7 +74,7 @@ export function initialItem(q, shuffleOptions) {
     const lefts = indices.filter((i) => hasLeft(q.options[i]));
     item.optionOrder = shuffleOptions ? shuffle(lefts) : lefts;
     item.matchOrder = shuffle(indices.filter((i) => hasRight(q.options[i])));
-  } else if (q.type === "text") {
+  } else if (q.type === "text" || q.type === "program") {
     item.optionOrder = [];
   } else if (shuffleOptions) {
     item.optionOrder = shuffle(indices);
@@ -78,10 +82,20 @@ export function initialItem(q, shuffleOptions) {
   return item;
 }
 
-// Перевіряє й приводить відповідь учня до формату item. value — масив чисел або рядок.
+export const MAX_CODE = 20000;
+const sameCode = (a, b) => String(a || "").replace(/\s+$/gm, "").trim() === String(b || "").replace(/\s+$/gm, "").trim();
+
+// Перевіряє й приводить відповідь учня до формату item.
+// value — масив чисел, рядок (text) або { code, passed } (program).
 export function cleanAnswer(q, value) {
   const n = q.options.length;
   if (q.type === "text") return { selected: [], text: typeof value === "string" ? value.slice(0, 500) : "" };
+  if (q.type === "program") {
+    const code = typeof value?.code === "string" ? value.code.slice(0, MAX_CODE) : typeof value === "string" ? value.slice(0, MAX_CODE) : "";
+    const tests = q.tests?.length || 0;
+    const passed = Array.isArray(value?.passed) && value.passed.length === tests ? value.passed.map((p) => p === true) : [];
+    return { selected: [], text: code, passed };
+  }
   const list = Array.isArray(value) ? value.map(Number) : [];
   if (q.type === "match") {
     const selected = q.options.map((o, i) => {
@@ -95,8 +109,10 @@ export function cleanAnswer(q, value) {
   return { selected: unique, text: "" };
 }
 
+
 export function isAnswered(q, item) {
   if (q.type === "text") return Boolean((item.text || "").trim());
+  if (q.type === "program") return Boolean((item.text || "").trim()) && !sameCode(item.text, q.starter);
   if (q.type === "match") return (item.selected || []).some((v) => v >= 0);
   return (item.selected || []).length > 0;
 }
@@ -113,6 +129,13 @@ export function scoreQuestion(q, item) {
   const result = (share) => ({ score: round(Math.max(0, share) * points), points, correct: share === 1 });
 
   if (q.type === "text") return result(textMatches(item?.text, q.accepted || [], q.caseSensitive) ? 1 : 0);
+
+  if (q.type === "program") {
+    const n = q.tests?.length || 0;
+    if (!n || !(item?.text || "").trim()) return result(0);
+    const passed = item?.passed || [];
+    return result(q.tests.filter((_, i) => passed[i] === true).length / n);
+  }
 
   if (q.type === "order") {
     const n = q.options.length;
@@ -138,8 +161,9 @@ export function scoreQuestion(q, item) {
   return result((hits - (chosen.length - hits)) / correctIdx.length);
 }
 
-// Подання запитання для учня (або для розбору). reveal — показати правильні відповіді.
-export function questionView(q, item, { reveal = false } = {}) {
+// Подання запитання для учня (або для розбору). reveal — показати правильні відповіді;
+// teacher — додати еталонний розв'язок (лише для вчителя).
+export function questionView(q, item, { reveal = false, teacher = false } = {}) {
   const base = {
     id: q._id,
     type: q.type,
@@ -155,6 +179,13 @@ export function questionView(q, item, { reveal = false } = {}) {
   if (q.type === "text") {
     base.options = [];
     if (reveal) base.accepted = q.accepted || [];
+  } else if (q.type === "program") {
+    base.options = [];
+    base.starter = q.starter || "";
+    // Тести потрібні браузеру учня, щоб перевірити програму (приховані теж — їх просто не показуємо).
+    base.tests = (q.tests || []).map((t) => ({ input: t.input, output: t.output, hidden: Boolean(t.hidden) }));
+    base.passed = item.passed || [];
+    if (teacher) base.solution = q.solution || "";
   } else if (q.type === "match") {
     base.options = (item.optionOrder || []).filter((i) => q.options[i]).map((i) => ({
       ...opt(i),

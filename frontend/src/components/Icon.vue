@@ -22,6 +22,7 @@ const PATHS = {
   menu: "M4 6h16M4 12h16M4 18h16",
   logout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
   check: "M5 12l5 5 9-10",
+  play: "M7 4.5v15l12-7.5z",
   x: "M6 6l12 12M18 6L6 18",
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   copy: "M8 8h11v12H8zM5 16V4h11",

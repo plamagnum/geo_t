@@ -74,3 +74,29 @@ test("імпорт: визначення типу та помилки", () => {
   assert.throws(() => normalizeQuestion({ text: "?", type: "match", options: [{ text: "a", match: "b" }] }), /2 пари/);
   assert.equal(normalizeQuestion({ text: "?", options: ["a", "b"], answer: 1 }).type, "single");
 });
+
+test("program: результати тестів, частковий бал, незмінений код", () => {
+  const q = { type: "program", points: 2, options: [], starter: "n = int(input())\n", tests: [{ input: "1", output: "2" }, { input: "2", output: "4" }, { input: "3", output: "6", hidden: true }] };
+  const item = initialItem(q, true);
+  assert.deepEqual(item.optionOrder, []);
+  const answer = cleanAnswer(q, { code: "n = int(input())\nprint(n * 2)", passed: [true, true, false] });
+  assert.deepEqual(answer.passed, [true, true, false]);
+  assert.deepEqual(scoreQuestion(q, answer), { score: 1.33, points: 2, correct: false });
+  // Код змінено після перевірки (passed: null) або кількість результатів не та — 0 балів.
+  assert.deepEqual(cleanAnswer(q, { code: "print(1)", passed: null }).passed, []);
+  assert.deepEqual(cleanAnswer(q, { code: "print(1)", passed: [true] }).passed, []);
+  assert.equal(scoreQuestion(q, { text: "", passed: [true, true, true] }).score, 0);
+  assert.ok(scoreQuestion(q, { text: "x", passed: [true, true, true] }).correct);
+  const view = questionView({ ...q, _id: "q1", text: "Подвоїти", solution: "секрет" }, { ...answer, optionOrder: [] });
+  assert.equal(view.tests.length, 3);
+  assert.equal(view.solution, undefined);
+  assert.equal(view.answerText, "n = int(input())\nprint(n * 2)");
+  assert.equal(questionView({ ...q, _id: "q1", text: "t", solution: "секрет" }, answer, { reveal: true, teacher: true }).solution, "секрет");
+});
+
+test("program: імпорт з JSON", () => {
+  const q = normalizeQuestion({ text: "Сума", starter: "a = int(input())", tests: [{ input: "1\n2", output: "3" }, { input: "5\n5", output: "10", hidden: true }] });
+  assert.equal(q.type, "program");
+  assert.equal(q.tests[1].hidden, true);
+  assert.throws(() => normalizeQuestion({ text: "Без тестів", type: "program" }), /тест/);
+});

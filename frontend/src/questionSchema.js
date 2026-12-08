@@ -24,8 +24,8 @@ const question = {
   properties: {
     text: { type: "string", minLength: 1, description: "Текст запитання" },
     type: {
-      enum: ["single", "multiple", "text", "order", "match"],
-      description: "single — одна відповідь, multiple — кілька, text — ввести слово/число, order — упорядкувати, match — відповідність"
+      enum: ["single", "multiple", "text", "order", "match", "program"],
+      description: "single — одна відповідь, multiple — кілька, text — ввести слово/число, order — упорядкувати, match — відповідність, program — програма на Python з тестами"
     },
     image: { type: "string", description: "Посилання на зображення" },
     code: { type: "string", description: "Фрагмент коду під текстом запитання" },
@@ -37,6 +37,23 @@ const question = {
     caseSensitive: { type: "boolean", description: "Тип text: враховувати регістр" },
     pairs: { type: "array", items: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 }, description: "Тип match: [ліва частина, права частина]" },
     extra: { type: "array", items: { type: "string" }, description: "Тип match: зайві відповіді" },
+    starter: { type: "string", description: "Тип program: початковий код у редакторі учня" },
+    solution: { type: "string", description: "Тип program: еталонний розв'язок (бачить лише вчитель)" },
+    tests: {
+      type: "array",
+      maxItems: 30,
+      description: "Тип program: тести — вхідні дані (рядки для input()) і очікуваний вивід",
+      items: {
+        type: "object",
+        required: ["output"],
+        properties: {
+          input: { type: "string" },
+          output: { type: "string" },
+          hidden: { type: "boolean", description: "Прихований тест: учень бачить лише результат" }
+        },
+        additionalProperties: false
+      }
+    },
     explanation: { type: "string" },
     points: { type: "number", minimum: 0.5, maximum: 10 },
     topic: { type: "string" },

@@ -5,7 +5,8 @@ import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
 import { duration, dateTime, markClass } from "../../format.js";
 import QuestionView from "../../components/QuestionView.vue";
-import { isAnswered, answerOf } from "../../questionTypes.js";
+import { isAnswered, answerOf, needsCheck } from "../../questionTypes.js";
+import { runTests, preloadPython } from "../../python/runner.js";
 import Icon from "../../components/Icon.vue";
 
 const route = useRoute();
@@ -38,7 +39,23 @@ function apply(data) {
   if (perQuestion.value) current.value = 0;
   else current.value = Math.min(current.value, Math.max(0, data.attempt.questions.length - 1));
   dirty.value = false;
+  if (data.attempt.status === "in_progress" && data.attempt.questions.some((q) => q.type === "program")) preloadPython().catch(() => {});
   tick();
+}
+
+// Програми, змінені після перевірки, перевіряємо перед здачею — інакше бали за них не зарахуються.
+const checking = ref("");
+async function checkPrograms(list) {
+  const pending = list.filter((q) => needsCheck(q, answers.value[q.id]));
+  for (const [k, q] of pending.entries()) {
+    checking.value = pending.length > 1 ? `Перевіряю програми (${k + 1} з ${pending.length})…` : "Перевіряю програму…";
+    const code = answers.value[q.id].code;
+    try {
+      const res = await runTests(code, q.tests);
+      answers.value[q.id] = { code, passed: res.map((r) => r.passed) };
+    } catch { /* не вдалося запустити Python — здаємо як є, учитель перевірить у розборі */ }
+  }
+  checking.value = "";
 }
 
 async function load() {
@@ -105,6 +122,7 @@ async function submit(auto = false) {
   busy.value = true;
   clearTimeout(saveTimer);
   try {
+    await checkPrograms(questions.value);
     const res = await api.post(`/api/student/attempts/${attempt.value.id}/submit`, { answers: answers.value });
     apply(res);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -122,6 +140,7 @@ async function next(auto = false) {
   if (!auto && !isAnswered(q, answers.value[q.id]) && !window.confirm("Ви не обрали відповідь. Перейти далі? Повернутися буде не можна.")) return;
   busy.value = true;
   try {
+    await checkPrograms([q]);
     apply(await api.post(`/api/student/attempts/${attempt.value.id}/next`, { question: q.id, selected: answers.value[q.id] ?? [] }));
   } catch (e) {
     notifyError(e);
@@ -200,6 +219,7 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
           <button v-else class="btn btn-primary" type="button" :disabled="busy" @click="submit(false)">Здати тест</button>
         </template>
       </div>
+      <p v-if="checking" class="alert alert-info small">{{ checking }}</p>
       <p v-if="dirty" class="muted small">Збереження…</p>
     </template>
 

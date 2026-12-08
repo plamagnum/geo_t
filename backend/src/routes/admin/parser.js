@@ -95,7 +95,7 @@ router.post("/jobs/:id/import", express.json({ limit: "6mb" }), ah(async (req, r
   const docs = items.map(({ question }, i) => {
     const q = normalizeQuestion(question, i);
     const item = job.items.id(items[i].itemId);
-    return { text: q.text, type: q.type, image: q.image, code: q.code, mono: q.mono, options: q.options, accepted: q.accepted, caseSensitive: q.caseSensitive, explanation: q.explanation, points: q.points, topic: topic ?? job.topic, grade: g ?? job.grade, subject: subj, source: { url: item?.sourceUrl || "", job: job._id } };
+    return { text: q.text, type: q.type, image: q.image, code: q.code, mono: q.mono, options: q.options, accepted: q.accepted, caseSensitive: q.caseSensitive, starter: q.starter, solution: q.solution, tests: q.tests, explanation: q.explanation, points: q.points, topic: topic ?? job.topic, grade: g ?? job.grade, subject: subj, source: { url: item?.sourceUrl || "", job: job._id } };
   });
   const created = await Question.insertMany(docs);
   items.forEach(({ itemId }) => {

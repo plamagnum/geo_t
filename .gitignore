@@ -4,3 +4,4 @@ dist/
 uploads/
 __pycache__/
 .pytest_cache/
+frontend/public/pyodide/
