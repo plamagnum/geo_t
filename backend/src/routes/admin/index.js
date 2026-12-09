@@ -11,6 +11,7 @@ import students from "./students.js";
 import submissions from "./submissions.js";
 import parser from "./parser.js";
 import schools from "./schools.js";
+import scratch from "./scratch.js";
 
 const router = Router();
 
@@ -23,6 +24,7 @@ router.use("/students", students);
 router.use("/submissions", submissions);
 router.use("/parser", parser);
 router.use("/schools", schools);
+router.use("/scratch", scratch);
 
 router.post("/uploads", imageUpload.single("file"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Файл не отримано" });

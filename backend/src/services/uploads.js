@@ -11,6 +11,7 @@ export async function ensureUploadDirs() {
   await fs.mkdir(path.join(config.uploadDir, "images"), { recursive: true });
   await fs.mkdir(path.join(config.uploadDir, "maps"), { recursive: true });
   await fs.mkdir(path.join(config.uploadDir, "parsed"), { recursive: true });
+  await fs.mkdir(path.join(config.uploadDir, "scratch"), { recursive: true });
 }
 
 const randomName = (ext) => `${Date.now().toString(36)}-${crypto.randomBytes(6).toString("hex")}${ext}`;
@@ -35,6 +36,31 @@ export async function saveDataUrlPng(dataUrl, folder = "maps") {
   await fs.writeFile(path.join(config.uploadDir, folder, name), buffer);
   return `/uploads/${folder}/${name}`;
 }
+
+// Файл у пам'яті (multer.memoryStorage) — для перевірки перед збереженням (проєкти Scratch).
+export const memoryUpload = (maxBytes) => {
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes, files: 1 }, defParamCharset: "utf8" }).single("file");
+  return (req, res, next) => {
+    req.fileLimitMb = Math.round(maxBytes / 1024 / 1024);
+    upload(req, res, next);
+  };
+};
+
+export async function saveBuffer(buffer, folder, ext) {
+  const name = randomName(ext);
+  await fs.mkdir(path.join(config.uploadDir, folder), { recursive: true });
+  await fs.writeFile(path.join(config.uploadDir, folder, name), buffer);
+  return `/uploads/${folder}/${name}`;
+}
+
+// Назва файлу для показу: без шляху й службових символів.
+export const cleanFileName = (name) => String(name || "").replace(/^.*[\\/]/, "").replace(/[\u0000-\u001f<>:"|?*]/g, "").slice(0, 120) || "project.sb3";
+
+// Усі файли, що належать роботі учня: знімок карти й проєкти Scratch.
+export const submissionFiles = (sub) => [
+  sub.mapImage,
+  ...(sub.items || []).map((i) => i.text).filter((t) => typeof t === "string" && t.startsWith("/uploads/scratch/"))
+].filter(Boolean);
 
 export async function removeUpload(url) {
   if (!url || !url.startsWith("/uploads/")) return;

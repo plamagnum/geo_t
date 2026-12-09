@@ -8,7 +8,9 @@
 //            варіант без text/image, але з match — зайва відповідь (дистрактор);
 // program  — програма на Python: учень пише код, він виконується в браузері (Pyodide)
 //            на тестах tests[]; бал — частка пройдених тестів.
-//            Код виконується на пристрої учня, тож вчитель може перезапустити тести в розборі.
+//            Код виконується на пристрої учня, тож вчитель може перезапустити тести в розборі;
+// scratch  — проєкт Scratch 3 (.sb3): учень завантажує файл, сервер аналізує його й перевіряє вимоги
+//            requirements[]; бал — частка виконаних вимог (без вимог — повний бал за здачу).
 //
 // Відповідь учня в спробі (item): selected — числа (індекси варіантів), text — рядок.
 //   single/multiple: індекси обраних варіантів;
@@ -16,8 +18,9 @@
 //   match: selected[i] — індекс варіанта, чий match учень обрав для варіанта i (−1 — не обрано);
 //   program: text — код, passed[i] — чи пройдено тест i.
 import { shuffle } from "./scoring.js";
+import { checkRequirements } from "./scratch.js";
 
-export const QUESTION_TYPES = ["single", "multiple", "text", "order", "match", "program"];
+export const QUESTION_TYPES = ["single", "multiple", "text", "order", "match", "program", "scratch"];
 export const CHOICE_TYPES = ["single", "multiple"];
 
 export const hasLeft = (o) => Boolean((o.text || "").trim() || o.image);
@@ -74,7 +77,7 @@ export function initialItem(q, shuffleOptions) {
     const lefts = indices.filter((i) => hasLeft(q.options[i]));
     item.optionOrder = shuffleOptions ? shuffle(lefts) : lefts;
     item.matchOrder = shuffle(indices.filter((i) => hasRight(q.options[i])));
-  } else if (q.type === "text" || q.type === "program") {
+  } else if (q.type === "text" || q.type === "program" || q.type === "scratch") {
     item.optionOrder = [];
   } else if (shuffleOptions) {
     item.optionOrder = shuffle(indices);
@@ -87,8 +90,10 @@ const sameCode = (a, b) => String(a || "").replace(/\s+$/gm, "").trim() === Stri
 
 // Перевіряє й приводить відповідь учня до формату item.
 // value — масив чисел, рядок (text) або { code, passed } (program).
+// Для scratch повертає null: файл приймає лише окремий маршрут завантаження, а не автозбереження.
 export function cleanAnswer(q, value) {
   const n = q.options.length;
+  if (q.type === "scratch") return null;
   if (q.type === "text") return { selected: [], text: typeof value === "string" ? value.slice(0, 500) : "" };
   if (q.type === "program") {
     const code = typeof value?.code === "string" ? value.code.slice(0, MAX_CODE) : typeof value === "string" ? value.slice(0, MAX_CODE) : "";
@@ -113,6 +118,7 @@ export function cleanAnswer(q, value) {
 export function isAnswered(q, item) {
   if (q.type === "text") return Boolean((item.text || "").trim());
   if (q.type === "program") return Boolean((item.text || "").trim()) && !sameCode(item.text, q.starter);
+  if (q.type === "scratch") return Boolean(item.text);
   if (q.type === "match") return (item.selected || []).some((v) => v >= 0);
   return (item.selected || []).length > 0;
 }
@@ -129,6 +135,13 @@ export function scoreQuestion(q, item) {
   const result = (share) => ({ score: round(Math.max(0, share) * points), points, correct: share === 1 });
 
   if (q.type === "text") return result(textMatches(item?.text, q.accepted || [], q.caseSensitive) ? 1 : 0);
+
+  if (q.type === "scratch") {
+    if (!item?.text || !item.meta) return result(0);
+    const reqs = q.requirements || [];
+    if (!reqs.length) return result(1);
+    return result(checkRequirements(item.meta, reqs).filter((c) => c.passed).length / reqs.length);
+  }
 
   if (q.type === "program") {
     const n = q.tests?.length || 0;
@@ -186,6 +199,15 @@ export function questionView(q, item, { reveal = false, teacher = false } = {}) 
     base.tests = (q.tests || []).map((t) => ({ input: t.input, output: t.output, hidden: Boolean(t.hidden) }));
     base.passed = item.passed || [];
     if (teacher) base.solution = q.solution || "";
+  } else if (q.type === "scratch") {
+    base.options = [];
+    base.starterFile = q.starterFile || "";
+    base.file = item.text || "";
+    base.fileName = item.fileName || "";
+    // Вимоги видно одразу: учень бачить, що вже виконано, ще до здачі.
+    base.checks = checkRequirements(item.text ? item.meta : null, q.requirements || []);
+    if (item.meta) base.summary = item.meta.totals;
+    if (teacher && item.meta) base.sprites = item.meta.sprites;
   } else if (q.type === "match") {
     base.options = (item.optionOrder || []).filter((i) => q.options[i]).map((i) => ({
       ...opt(i),

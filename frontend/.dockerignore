@@ -1,3 +1,4 @@
 node_modules
 dist
 public/pyodide
+public/scratch/lib

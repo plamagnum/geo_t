@@ -11,6 +11,9 @@ const itemSchema = new mongoose.Schema({
   text: { type: String, default: "" },
   // Тип program: text — код учня, passed — результати тестів (перевіряються в браузері).
   passed: [Boolean],
+  // Тип scratch: text — посилання на завантажений .sb3, fileName — його назва, meta — підсумок аналізу проєкту.
+  fileName: { type: String, default: "" },
+  meta: { type: mongoose.Schema.Types.Mixed, default: undefined },
   correct: Boolean,
   score: Number,
   points: Number

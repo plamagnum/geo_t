@@ -4,7 +4,7 @@ import { z } from "zod";
 import { User, Submission, School } from "../../models/index.js";
 import { GRADES, normalizeLetter } from "../../config.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
-import { removeUpload } from "../../services/uploads.js";
+import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { grade, escapeRegex, objectId } from "./common.js";
 import { schoolNames } from "../../services/schools.js";
 
@@ -75,8 +75,8 @@ router.post("/:id/password", ah(async (req, res) => {
 router.delete("/:id", ah(async (req, res) => {
   const user = await User.findOneAndDelete({ _id: req.params.id, role: "student" });
   if (!user) throw notFound("Учня");
-  const subs = await Submission.find({ student: user._id }).select("mapImage");
-  await Promise.all(subs.map((s) => removeUpload(s.mapImage)));
+  const subs = await Submission.find({ student: user._id }).select("mapImage items.text");
+  await Promise.all(subs.flatMap(submissionFiles).map(removeUpload));
   await Submission.deleteMany({ student: user._id });
   res.json({ ok: true });
 }));

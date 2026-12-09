@@ -6,7 +6,7 @@ import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { syncAttempt } from "../../services/attempts.js";
 import { questionView, scoreQuestion } from "../../services/questionTypes.js";
 import { toMark } from "../../services/scoring.js";
-import { removeUpload } from "../../services/uploads.js";
+import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { pageParams, subjectFilter } from "./common.js";
 import { normalizeLetter, SUBJECT_TITLES } from "../../config.js";
 import { schoolNames } from "../../services/schools.js";
@@ -195,7 +195,7 @@ router.post("/:id/recheck", ah(async (req, res) => {
 router.delete("/:id", ah(async (req, res) => {
   const sub = await Submission.findByIdAndDelete(req.params.id);
   if (!sub) throw notFound("Роботу");
-  await removeUpload(sub.mapImage);
+  await Promise.all(submissionFiles(sub).map(removeUpload));
   res.json({ ok: true });
 }));
 

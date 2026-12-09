@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Програвач Scratch</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #fff; color: #1d2a22; }
+  body { display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #e2e9e4; background: #f7faf8; }
+  .bar button { display: inline-grid; place-items: center; width: 40px; height: 36px; border: 1px solid #c9d6cd; border-radius: 8px; background: #fff; cursor: pointer; font-size: 18px; }
+  .bar button:hover { background: #eef5f0; }
+  .bar button:disabled { opacity: .45; cursor: default; }
+  .bar .flag { color: #3a9d3f; }
+  .bar .stop { color: #d6453d; }
+  .bar .status { margin-left: auto; color: #5f7366; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stage-wrap { position: relative; flex: 1; display: grid; place-items: center; min-height: 0; background: #fff; }
+  .stage { position: relative; width: 100%; max-width: calc((100vh - 50px) * 4 / 3); aspect-ratio: 4 / 3; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
+  .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; background: rgba(255, 255, 255, .85); }
+  .overlay.error { color: #b3261e; }
+  .play-big { display: grid; place-items: center; width: 84px; height: 84px; border: 0; border-radius: 50%; background: #3a9d3f; color: #fff; font-size: 38px; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .2); }
+  .ask { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px; padding: 8px; border: 2px solid #4c97ff; border-radius: 10px; background: #fff; }
+  .ask input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #c9d6cd; border-radius: 16px; font: inherit; }
+  .ask button { border: 0; border-radius: 16px; padding: 0 14px; background: #4c97ff; color: #fff; font: inherit; cursor: pointer; }
+  .ask-question { position: absolute; left: 8px; right: 8px; bottom: 62px; padding: 6px 10px; border-radius: 10px; background: #fff; border: 1px solid #c9d6cd; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button id="flag" class="flag" type="button" title="Запустити (зелений прапорець)" aria-label="Запустити" disabled>⚑</button>
+    <button id="stop" class="stop" type="button" title="Зупинити" aria-label="Зупинити" disabled>■</button>
+    <button id="full" type="button" title="На весь екран" aria-label="На весь екран">⛶</button>
+    <span id="status" class="status">Завантаження…</span>
+  </div>
+  <div class="stage-wrap">
+    <div id="stage" class="stage">
+      <canvas id="canvas" tabindex="0" aria-label="Сцена Scratch"></canvas>
+      <div id="overlay" class="overlay">Завантаження програвача…</div>
+      <div id="ask-question" class="ask-question" hidden></div>
+      <form id="ask" class="ask" hidden><input id="ask-input" autocomplete="off" aria-label="Відповідь"><button type="submit">✓</button></form>
+    </div>
+  </div>
+  <!-- scratch-audio зібраний як модуль CommonJS: підставляємо три його невеликі залежності. -->
+  <script>
+    window.module = { exports: {} };
+    window.require = function (name) {
+      if (name === "audio-context") return window.AudioContext || window.webkitAudioContext;
+      if (name === "startaudiocontext") return function (ctx) {
+        var resume = function () { if (ctx.state !== "running") ctx.resume(); };
+        ["pointerdown", "keydown", "touchend"].forEach(function (e) { document.addEventListener(e, resume, true); });
+      };
+      if (name === "minilog") {
+        var make = function () { return { debug: function () {}, info: function () {}, log: function () {}, warn: console.warn.bind(console), error: console.error.bind(console) }; };
+        make.enable = function () {};
+        return make;
+      }
+      throw new Error("Невідомий модуль: " + name);
+    };
+  </script>
+  <script src="lib/scratch-audio.js?v=1.0.332"></script>
+  <script>window.AudioEngine = window.module.exports; delete window.module; delete window.require;</script>
+  <script src="lib/scratch-vm.js?v=4.8.115"></script>
+  <script src="lib/scratch-render.js?v=1.2.126"></script>
+  <script src="lib/scratch-storage.js?v=2.3.284"></script>
+  <script src="player.js?v=2"></script>
+</body>
+</html>

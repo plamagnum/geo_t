@@ -12,6 +12,7 @@ const router = Router();
 const questionFields = (q) => ({
   text: q.text, type: q.type, image: q.image, code: q.code, mono: q.mono, options: q.options,
   accepted: q.accepted, caseSensitive: q.caseSensitive, starter: q.starter, solution: q.solution, tests: q.tests,
+  starterFile: q.starterFile, requirements: q.requirements,
   explanation: q.explanation, points: q.points
 });
 
@@ -51,7 +52,11 @@ router.get("/export", ah(async (req, res) => {
         ...(q.solution ? { solution: q.solution } : {}),
         tests: q.tests.map((t) => ({ input: t.input, output: t.output, ...(t.hidden ? { hidden: true } : {}) }))
       } : {}),
-      ...(q.type === "program" ? {} : q.type === "text" ? { accepted: q.accepted, ...(q.caseSensitive ? { caseSensitive: true } : {}) } : {
+      ...(q.type === "scratch" ? {
+        requirements: q.requirements.map((r) => (r.min || r.value ? { check: r.check, ...(r.min ? { min: r.min } : {}), ...(r.value ? { value: r.value } : {}) } : r.check)),
+        ...(q.starterFile ? { starterFile: q.starterFile } : {})
+      } : {}),
+      ...(q.type === "program" || q.type === "scratch" ? {} : q.type === "text" ? { accepted: q.accepted, ...(q.caseSensitive ? { caseSensitive: true } : {}) } : {
         options: q.options.map((o) => ({
           text: o.text,
           ...(o.image ? { image: o.image } : {}),

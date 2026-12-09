@@ -105,7 +105,8 @@ function format() {
         <div v-for="(q, i) in preview.preview.slice(0, 30)" :key="i" class="q-preview" style="padding: 8px 0; border-top: 1px solid var(--line)">
           <b>{{ i + 1 }}. {{ q.text }}</b>
           <pre v-if="q.code" class="code-block small-code">{{ q.code }}</pre>
-          <div v-if="q.type === 'program'" class="opts"><span v-for="(t, k) in q.tests" :key="k" class="mono">{{ t.hidden ? "🔒 " : "" }}{{ (t.input || "—").replace(/\n/g, " ⏎ ") }} → {{ t.output.replace(/\n/g, " ⏎ ") }}</span></div>
+          <div v-if="q.type === 'scratch'" class="opts"><span v-for="(r, k) in q.requirements" :key="k">• {{ r.check }}{{ r.min ? ` ≥ ${r.min}` : "" }}{{ r.value ? ` (${r.value})` : "" }}</span></div>
+          <div v-else-if="q.type === 'program'" class="opts"><span v-for="(t, k) in q.tests" :key="k" class="mono">{{ t.hidden ? "🔒 " : "" }}{{ (t.input || "—").replace(/\n/g, " ⏎ ") }} → {{ t.output.replace(/\n/g, " ⏎ ") }}</span></div>
           <div v-else-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted.join(" / ") }}</span></div>
           <div v-else class="opts"><span v-for="(o, k) in q.options" :key="k" :class="{ ok: o.correct, mono: q.mono }">{{ o.correct ? "✓" : q.type === "order" ? `${k + 1}.` : "•" }} {{ o.text || (o.image ? "[зображення]" : "(зайве)") }}{{ o.match ? ` → ${o.match}` : "" }}</span></div>
           <div class="muted small">{{ QUESTION_TYPES[q.type] }}<template v-if="q.topicTitle"> · тема: {{ q.topicTitle }}</template></div>
@@ -136,6 +137,7 @@ function format() {
         <p>Варіанти — рядки або об’єкти <code>{ "text", "image", "correct" }</code>. Правильні відповіді можна вказати полем <code>"answer": 0</code> або <code>"answers": [0, 2]</code> (нумерація з нуля).</p>
         <p>Тип визначається автоматично: кілька правильних → <code>multiple</code>.</p>
         <p><b>Програма на Python:</b> <code>"type": "program", "starter": "n = int(input())", "solution": "…", "tests": [{ "input": "5", "output": "25" }, { "input": "-3", "output": "9", "hidden": true }]</code> — код учня запускається в браузері на тестах, бал — частка пройдених.</p>
+        <p><b>Проєкт Scratch:</b> <code>"type": "scratch", "requirements": ["greenflag", "loop", { "check": "sprites", "min": 2 }]</code> — учень завантажує файл .sb3, вимоги перевіряються автоматично. Перелік вимог — у формі запитання.</p>
         <p><b>Ввести відповідь:</b> <code>"type": "text", "accepted": ["8", "вісім"]</code> або просто <code>"answer": "8"</code>.</p>
         <p><b>Упорядкування:</b> <code>"type": "order"</code>, варіанти — у правильному порядку.</p>
         <p><b>Відповідність:</b> <code>"pairs": [["Україна", "Київ"], …]</code>, зайві — <code>"extra": ["Прага"]</code>.</p>

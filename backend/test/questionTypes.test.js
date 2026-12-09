@@ -100,3 +100,41 @@ test("program: імпорт з JSON", () => {
   assert.equal(q.tests[1].hidden, true);
   assert.throws(() => normalizeQuestion({ text: "Без тестів", type: "program" }), /тест/);
 });
+
+test("scratch: аналіз проєкту й перевірка вимог", async () => {
+  const { readProject, analyzeProject, checkRequirements } = await import("../src/services/scratch.js");
+  const { sb3, sampleProject } = await import("./sb3.js");
+  const summary = analyzeProject(readProject(sb3(sampleProject({ sprites: 2 }))));
+  assert.equal(summary.totals.sprites, 2);
+  assert.equal(summary.totals.scripts, 1);
+  assert.equal(summary.totals.blocks, 7);
+  assert.equal(summary.totals.looseBlocks, 1);
+  assert.equal(summary.totals.maxCostumes, 2);
+  const checks = checkRequirements(summary, [
+    { check: "loop" }, { check: "forever" }, { check: "variable", min: 2 }, { check: "condition" },
+    { check: "sprites", min: 3 }, { check: "motion" }, { check: "arithmetic" }, { check: "opcode", value: "motion_movesteps" }, { check: "greenflag" }
+  ]);
+  // «якщо» лежить окремо від скриптів — не зараховується.
+  assert.deepEqual(checks.map((c) => c.passed), [true, true, true, false, false, true, true, true, true]);
+  assert.equal(checks[4].count, 2);
+  assert.match(checks[4].label, /Спрайтів: щонайменше 3/);
+
+  const q = { type: "scratch", points: 3, options: [], requirements: [{ check: "loop" }, { check: "condition" }, { check: "variable" }] };
+  assert.equal(scoreQuestion(q, { text: "/uploads/scratch/a.sb3", meta: summary }).score, 2);
+  assert.equal(scoreQuestion(q, { text: "", meta: summary }).score, 0);
+  assert.equal(scoreQuestion({ ...q, requirements: [] }, { text: "/uploads/scratch/a.sb3", meta: summary }).score, 3);
+  assert.equal(cleanAnswer(q, "/uploads/other.sb3"), null);
+
+  assert.throws(() => readProject(Buffer.from("hello")), /не файл проєкту Scratch/);
+  const { zipSync, strToU8 } = await import("fflate");
+  assert.throws(() => readProject(Buffer.from(zipSync({ "project.json": strToU8(JSON.stringify({ objName: "Stage", children: [] })) }))), /Scratch 2/);
+  assert.throws(() => readProject(Buffer.from(zipSync({ "a.txt": strToU8("x") }))), /project\.json/);
+});
+
+test("scratch: імпорт з JSON", () => {
+  const q = normalizeQuestion({ text: "Гра «Лабіринт»", requirements: ["keys", { check: "sprites", min: 2 }, { check: "opcode", value: "sensing_touchingcolor" }] });
+  assert.equal(q.type, "scratch");
+  assert.deepEqual(q.requirements[1], { check: "sprites", min: 2, value: "" });
+  assert.throws(() => normalizeQuestion({ text: "x", requirements: ["fly"] }), /невідома вимога/);
+  assert.throws(() => normalizeQuestion({ text: "x", requirements: ["loop"], starterFile: "https://evil.example/x.sb3" }), /starterFile/);
+});

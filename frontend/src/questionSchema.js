@@ -18,14 +18,17 @@ const option = {
 };
 const indexOrText = { oneOf: [{ type: "integer", minimum: 0 }, { type: "string" }] };
 
+// Назви перевірок для проєктів Scratch (див. backend/src/services/scratch.js).
+const SCRATCH_CHECKS = ["sprites", "backdrops", "costumes", "sounds", "scripts", "blocks", "variables", "greenflag", "keys", "click", "motion", "animation", "backdropSwitch", "say", "sound", "loop", "repeat", "forever", "repeatUntil", "condition", "ifElse", "variable", "list", "arithmetic", "compare", "logic", "random", "strings", "ask", "touching", "timer", "broadcast", "clone", "procedure", "pen", "opcode"];
+
 const question = {
   type: "object",
   required: ["text"],
   properties: {
     text: { type: "string", minLength: 1, description: "Текст запитання" },
     type: {
-      enum: ["single", "multiple", "text", "order", "match", "program"],
-      description: "single — одна відповідь, multiple — кілька, text — ввести слово/число, order — упорядкувати, match — відповідність, program — програма на Python з тестами"
+      enum: ["single", "multiple", "text", "order", "match", "program", "scratch"],
+      description: "single — одна відповідь, multiple — кілька, text — ввести слово/число, order — упорядкувати, match — відповідність, program — програма на Python з тестами, scratch — проєкт Scratch з вимогами"
     },
     image: { type: "string", description: "Посилання на зображення" },
     code: { type: "string", description: "Фрагмент коду під текстом запитання" },
@@ -39,6 +42,23 @@ const question = {
     extra: { type: "array", items: { type: "string" }, description: "Тип match: зайві відповіді" },
     starter: { type: "string", description: "Тип program: початковий код у редакторі учня" },
     solution: { type: "string", description: "Тип program: еталонний розв'язок (бачить лише вчитель)" },
+    requirements: {
+      type: "array",
+      maxItems: 30,
+      description: "Тип scratch: вимоги до проєкту — назва перевірки або { check, min, value }",
+      items: {
+        oneOf: [
+          { enum: SCRATCH_CHECKS },
+          {
+            type: "object",
+            required: ["check"],
+            properties: { check: { enum: SCRATCH_CHECKS }, min: { type: "integer", minimum: 1 }, value: { type: "string", description: "Для check = opcode: код блока, напр. motion_glideto" } },
+            additionalProperties: false
+          }
+        ]
+      }
+    },
+    starterFile: { type: "string", description: "Тип scratch: файл-заготовка (/uploads/scratch/….sb3)" },
     tests: {
       type: "array",
       maxItems: 30,

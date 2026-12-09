@@ -4,6 +4,10 @@ import request from "supertest";
 import { setup, teardown, agentFor, registerStudent, defaultSchool, PNG_1PX } from "./helpers.js";
 import { Submission, User, Assignment, School } from "../src/models/index.js";
 import { migrate } from "../src/seed.js";
+import { sb3, sampleProject } from "./sb3.js";
+import fs from "node:fs";
+import path from "node:path";
+import { config } from "../src/config.js";
 
 let app;
 let admin;
@@ -408,4 +412,64 @@ test("завдання з програмування: збереження ко�
   assert.equal(prog.tests.length, 4);
   assert.equal(prog.tests[2].hidden, true);
   assert.equal(prog.options, undefined);
+});
+
+test("Scratch: завантаження проєкту, перевірка вимог, бали, видалення файлів", async () => {
+  const imp = await admin.post("/api/admin/questions/import").send({
+    subject: "informatics",
+    testTitle: "Scratch: анімація",
+    data: [{ text: "Створіть анімацію з циклом і змінною", points: 4, requirements: ["greenflag", "loop", "variable", "condition"] }]
+  });
+  assert.equal(imp.status, 201, imp.text);
+  const testDoc = imp.body.test;
+  await admin.put(`/api/admin/tests/${testDoc._id}`).send({ title: testDoc.title, subject: "informatics", questions: testDoc.questions, settings: { showResults: "full" } });
+  const { agent: student, user } = await registerStudent(app, "scratcher", 6);
+  const a = await admin.post("/api/admin/assignments").send({ kind: "test", test: testDoc._id, targets: { students: [user.id] } });
+  const start = await student.post(`/api/student/assignments/${a.body.assignment._id}/start`);
+  const attemptId = start.body.attempt.id;
+  const q = start.body.attempt.questions[0];
+  assert.equal(q.type, "scratch");
+  assert.deepEqual(q.checks.map((c) => c.passed), [false, false, false, false]);
+
+  const bad = await student.post(`/api/student/attempts/${attemptId}/scratch`).field("question", q.id).attach("file", Buffer.from("not a zip"), "game.sb3");
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /Scratch/);
+
+  const up = await student.post(`/api/student/attempts/${attemptId}/scratch`).field("question", q.id).attach("file", sb3(), "Моя гра.sb3");
+  assert.equal(up.status, 200, up.text);
+  const view = up.body.attempt.questions[0];
+  assert.match(view.file, /^\/uploads\/scratch\/.+\.sb3$/);
+  assert.equal(view.fileName, "Моя гра.sb3");
+  assert.deepEqual(view.checks.map((c) => c.passed), [true, true, true, false]);
+  const file = path.join(config.uploadDir, view.file.slice("/uploads/".length));
+  assert.ok(fs.existsSync(file));
+  const served = await request(app).get(view.file);
+  assert.equal(served.status, 200);
+
+  // Повторне завантаження замінює файл; автозбереження не може підмінити посилання.
+  const up2 = await student.post(`/api/student/attempts/${attemptId}/scratch`).field("question", q.id).attach("file", sb3(sampleProject({ loose: false })), "v2.sb3");
+  const file2 = path.join(config.uploadDir, up2.body.attempt.questions[0].file.slice("/uploads/".length));
+  assert.ok(!fs.existsSync(file));
+  await student.put(`/api/student/attempts/${attemptId}/answers`).send({ answers: { [q.id]: "/uploads/images/x.png" } });
+  const done = await student.post(`/api/student/attempts/${attemptId}/submit`);
+  assert.equal(done.body.attempt.score, 3);
+  assert.equal(done.body.attempt.questions[0].fileName, "v2.sb3");
+  assert.equal((await student.post(`/api/student/attempts/${attemptId}/scratch`).field("question", q.id).attach("file", sb3(), "late.sb3")).status, 409);
+
+  const subs = await admin.get(`/api/admin/submissions?student=${user.id}`);
+  const id = subs.body.submissions[0].id;
+  const detail = await admin.get(`/api/admin/submissions/${id}`);
+  assert.equal(detail.body.submission.items[0].view.sprites.length, 2);
+  assert.equal(detail.body.submission.items[0].view.summary.blocks, 7);
+
+  const analyze = await admin.post("/api/admin/scratch/analyze").field("requirements", JSON.stringify([{ check: "sprites", min: 2 }, { check: "motion" }])).attach("file", sb3(), "x.sb3");
+  assert.equal(analyze.status, 200, analyze.text);
+  assert.deepEqual(analyze.body.checks.map((c) => c.passed), [false, true]);
+  const catalog = await admin.get("/api/admin/scratch/requirements");
+  assert.ok(catalog.body.requirements.some((r) => r.key === "loop" && r.kind === "usage"));
+
+  assert.equal((await admin.delete(`/api/admin/submissions/${id}`)).status, 200);
+  assert.ok(!fs.existsSync(file2));
+  const exported = await admin.get("/api/admin/questions/export?subject=informatics");
+  assert.deepEqual(exported.body.questions.find((x) => x.type === "scratch").requirements, ["greenflag", "loop", "variable", "condition"]);
 });

@@ -43,6 +43,14 @@ function apply(data) {
   tick();
 }
 
+// Завдання Scratch: сервер повернув оновлене запитання після завантаження файлу.
+function replaceQuestion(fresh) {
+  const list = attempt.value.questions;
+  const i = list.findIndex((x) => x.id === fresh.id);
+  if (i >= 0) list.splice(i, 1, { ...fresh, index: list[i].index });
+  answers.value[fresh.id] = answerOf(fresh);
+}
+
 // Програми, змінені після перевірки, перевіряємо перед здачею — інакше бали за них не зарахуються.
 const checking = ref("");
 async function checkPrograms(list) {
@@ -205,7 +213,8 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
 
       <QuestionView
         v-for="q in shown" :key="q.id" :question="q" :number="perQuestion ? attempt.cursor + 1 : current + 1"
-        :answer="answers[q.id] ?? []" :disabled="busy" @update:answer="answers[q.id] = $event"
+        :answer="answers[q.id] ?? []" :disabled="busy" :attempt-id="attempt.id" @update:answer="answers[q.id] = $event"
+        @update:question="replaceQuestion"
       />
 
       <div class="row between mt">

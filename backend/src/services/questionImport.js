@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HttpError } from "../middleware/errors.js";
 import { GRADES } from "../config.js";
 import { QUESTION_TYPES } from "./questionTypes.js";
+import { REQUIREMENTS } from "./scratch.js";
 
 // Варіант відповіді: рядок або об'єкт.
 const optionInput = z.union([
@@ -40,6 +41,12 @@ export const questionInput = z.object({
     output: z.string().max(10000),
     hidden: z.boolean().optional().default(false)
   })).max(30).optional(),
+  // Тип scratch: вимоги — назви перевірок ("loop") або { check, min, value }; файл-заготовка.
+  requirements: z.array(z.union([
+    z.string(),
+    z.object({ check: z.string(), min: z.coerce.number().int().min(1).max(1000).nullable().optional(), value: z.string().max(100).optional() })
+  ])).max(30).optional(),
+  starterFile: z.string().max(500).optional().default(""),
   explanation: z.string().max(5000).optional().default(""),
   points: z.coerce.number().min(0.5).max(10).optional().default(1),
   topic: z.string().max(200).optional(),
@@ -74,6 +81,7 @@ export function normalizeQuestion(raw, index = 0) {
   }
   const type = data.type
     || (data.tests?.length ? "program" : null)
+    || (data.requirements?.length ? "scratch" : null)
     || (data.pairs?.length || options.some((o) => o.match) ? "match"
       : (data.accepted?.length || (marked.length && marked.every((m) => typeof m === "string")) || (!options.length && marked.length)) ? "text"
         : null);
@@ -91,8 +99,21 @@ export function normalizeQuestion(raw, index = 0) {
     caseSensitive: false,
     starter: "",
     solution: "",
-    tests: []
+    tests: [],
+    starterFile: "",
+    requirements: []
   };
+
+  if (type === "scratch") {
+    const requirements = (data.requirements || []).map((r, i) => {
+      const req = typeof r === "string" ? { check: r } : r;
+      if (!REQUIREMENTS[req.check]) fail(`невідома вимога «${req.check}» (${i + 1}). Можливі: ${Object.keys(REQUIREMENTS).join(", ")}`);
+      if (req.check === "opcode" && !req.value) fail(`для вимоги opcode вкажіть value — код блока (${i + 1})`);
+      return { check: req.check, min: req.min ?? null, value: req.check === "opcode" ? req.value : "" };
+    });
+    if (data.starterFile && !/^\/uploads\/scratch\/[\w.-]+\.sb3$/.test(data.starterFile)) fail("starterFile — це має бути файл, завантажений на цей сайт");
+    return { ...base, type, mono: false, requirements, starterFile: data.starterFile || "" };
+  }
 
   if (type === "program") {
     const tests = data.tests || [];

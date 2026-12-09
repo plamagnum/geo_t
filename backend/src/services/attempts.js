@@ -71,7 +71,9 @@ export async function syncAttempt(sub, test, now = new Date()) {
 }
 
 const applyAnswer = (item, q, value) => {
-  const { selected, text, passed = [] } = cleanAnswer(q, value);
+  const clean = cleanAnswer(q, value);
+  if (!clean) return;
+  const { selected, text, passed = [] } = clean;
   item.selected = selected;
   item.text = text;
   item.passed = passed;

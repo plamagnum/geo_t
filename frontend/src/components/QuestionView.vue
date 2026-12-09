@@ -4,6 +4,7 @@
 import { ref, computed } from "vue";
 import Lightbox from "./Lightbox.vue";
 import ProgramTask from "./ProgramTask.vue";
+import ScratchTask from "./ScratchTask.vue";
 import { isAnswered } from "../questionTypes.js";
 
 const props = defineProps({
@@ -16,9 +17,11 @@ const props = defineProps({
   // Підпис біля відповіді в режимі розбору («відповідь учня» для вчителя).
   answerLabel: { type: String, default: "" },
   // Розбір для вчителя (завдання з програмування: перевірити ще раз).
-  teacher: { type: Boolean, default: false }
+  teacher: { type: Boolean, default: false },
+  // Спроба (для завантаження файлів у завданнях Scratch).
+  attemptId: { type: String, default: "" }
 });
-const emit = defineEmits(["update:answer", "recheck"]);
+const emit = defineEmits(["update:answer", "recheck", "update:question"]);
 const zoom = ref("");
 const q = computed(() => props.question);
 const locked = computed(() => props.disabled || props.review);
@@ -30,7 +33,8 @@ const HINTS = {
   text: "Введіть відповідь",
   order: "Розставте в правильному порядку (кнопками ↑ ↓)",
   match: "Для кожного елемента оберіть відповідність",
-  program: "Напишіть програму, запустіть її й натисніть «Перевірити»"
+  program: "Напишіть програму, запустіть її й натисніть «Перевірити»",
+  scratch: "Створіть проєкт у Scratch і завантажте файл .sb3"
 };
 
 // --- single / multiple
@@ -146,6 +150,12 @@ const answered = computed(() => isAnswered(q.value, props.answer));
     <ProgramTask
       v-else-if="question.type === 'program'" :question="question" :answer="typeof answer === 'object' && !Array.isArray(answer) ? answer : null"
       :disabled="disabled" :review="review" :teacher="teacher" @update:answer="emit('update:answer', $event)" @recheck="emit('recheck', $event)"
+    />
+
+    <!-- Проєкт Scratch -->
+    <ScratchTask
+      v-else-if="question.type === 'scratch'" :question="question" :attempt-id="attemptId" :disabled="disabled" :review="review" :teacher="teacher"
+      @update:question="emit('update:question', $event)"
     />
 
     <!-- Відповідність -->

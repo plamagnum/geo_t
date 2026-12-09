@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Assignment, Submission, Test, MapWork, User, School } from "../../models/index.js";
 import { audienceFilter } from "../../services/visibility.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
-import { removeUpload } from "../../services/uploads.js";
+import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { GRADES, normalizeLetter } from "../../config.js";
 import { objectId, optionalId, subjectFilter } from "./common.js";
 
@@ -125,8 +125,8 @@ router.put("/:id", ah(async (req, res) => {
 router.delete("/:id", ah(async (req, res) => {
   const assignment = await Assignment.findByIdAndDelete(req.params.id);
   if (!assignment) throw notFound("Завдання");
-  const subs = await Submission.find({ assignment: assignment._id }).select("mapImage");
-  await Promise.all(subs.map((s) => removeUpload(s.mapImage)));
+  const subs = await Submission.find({ assignment: assignment._id }).select("mapImage items.text");
+  await Promise.all(subs.flatMap(submissionFiles).map(removeUpload));
   await Submission.deleteMany({ assignment: assignment._id });
   res.json({ ok: true, removedSubmissions: subs.length });
 }));

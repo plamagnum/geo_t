@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { SUBJECTS } from "../config.js";
 import { QUESTION_TYPES } from "../services/questionTypes.js";
+import { REQUIREMENTS } from "../services/scratch.js";
 
 const optionSchema = new mongoose.Schema({
   text: { type: String, default: "", maxlength: 2000 },
@@ -16,6 +17,14 @@ const testCaseSchema = new mongoose.Schema({
   output: { type: String, default: "", maxlength: 10000 },
   // Прихований тест: учень бачить лише, пройдено чи ні.
   hidden: { type: Boolean, default: false }
+}, { _id: false });
+
+// Тип scratch: вимога до проєкту (див. services/scratch.js).
+const requirementSchema = new mongoose.Schema({
+  check: { type: String, enum: Object.keys(REQUIREMENTS), required: true },
+  min: { type: Number, default: null, min: 1, max: 1000 },
+  // Для check = opcode — код блока (напр. motion_glideto).
+  value: { type: String, default: "", maxlength: 100 }
 }, { _id: false });
 
 const questionSchema = new mongoose.Schema({
@@ -37,6 +46,9 @@ const questionSchema = new mongoose.Schema({
   starter: { type: String, default: "", maxlength: 20000 },
   solution: { type: String, default: "", maxlength: 20000 },
   tests: { type: [testCaseSchema], default: [] },
+  // Тип scratch: файл-заготовка .sb3 (необов'язково) і вимоги до проєкту.
+  starterFile: { type: String, default: "" },
+  requirements: { type: [requirementSchema], default: [] },
   explanation: { type: String, default: "", maxlength: 5000 },
   points: { type: Number, default: 1, min: 0.5, max: 10 },
   source: { url: String, job: { type: mongoose.Schema.Types.ObjectId, ref: "ParseJob" } }

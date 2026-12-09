@@ -1,11 +1,12 @@
 import { Router } from "express";
 import express from "express";
 import { z } from "zod";
-import { Assignment, Submission, Test, MapWork } from "../models/index.js";
+import { Assignment, Submission, Test, MapWork, Question } from "../models/index.js";
 import { ah, parse, HttpError, notFound } from "../middleware/errors.js";
 import { assignmentFilterFor, isAssignmentVisible, snapshot } from "../services/visibility.js";
 import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf } from "../services/attempts.js";
-import { saveDataUrlPng, removeUpload } from "../services/uploads.js";
+import { saveDataUrlPng, removeUpload, memoryUpload, saveBuffer, cleanFileName } from "../services/uploads.js";
+import { readProject, analyzeProject, MAX_SB3_BYTES } from "../services/scratch.js";
 
 const router = Router();
 
@@ -137,6 +138,48 @@ router.post("/attempts/:id/submit", ah(async (req, res) => {
     if (body.success && body.data.answers) sub = await saveAnswers(sub, test, body.data.answers);
     sub = await finalizeAttempt(sub);
   }
+  res.json({ attempt: await attemptView(sub, test) });
+}));
+
+// Проєкт Scratch: завантаження файлу .sb3 у відповідь на запитання (або видалення).
+async function scratchItem(req, questionId) {
+  let sub = await loadOwnSubmission(req);
+  if (sub.kind !== "test") throw new HttpError(400, "Це не тест");
+  const { test } = await testFor(sub);
+  sub = await syncAttempt(sub, test);
+  if (sub.status !== "in_progress") throw new HttpError(409, "Час вичерпано — тест уже здано");
+  const index = sub.items.findIndex((i) => String(i.question) === String(questionId));
+  if (index < 0) throw notFound("Запитання");
+  if (timerOf(test).mode === "perQuestion" && index !== sub.cursor) throw new HttpError(409, "Час на це запитання вже вийшов");
+  const q = await Question.findById(questionId).select("type");
+  if (q?.type !== "scratch") throw new HttpError(400, "Це запитання не приймає файли");
+  return { sub, test, item: sub.items[index] };
+}
+
+router.post("/attempts/:id/scratch", memoryUpload(MAX_SB3_BYTES), ah(async (req, res) => {
+  if (!req.file) throw new HttpError(400, "Файл не отримано");
+  const { sub, test, item } = await scratchItem(req, req.body.question);
+  // Спершу перевіряємо, що це справді проєкт Scratch 3, і лише потім зберігаємо.
+  const meta = analyzeProject(readProject(req.file.buffer));
+  const old = item.text;
+  item.text = await saveBuffer(req.file.buffer, "scratch", ".sb3");
+  item.fileName = cleanFileName(req.file.originalname);
+  item.meta = meta;
+  sub.markModified("items");
+  await sub.save();
+  await removeUpload(old);
+  res.json({ attempt: await attemptView(sub, test) });
+}));
+
+router.delete("/attempts/:id/scratch/:question", ah(async (req, res) => {
+  const { sub, test, item } = await scratchItem(req, req.params.question);
+  const old = item.text;
+  item.text = "";
+  item.fileName = "";
+  item.meta = undefined;
+  sub.markModified("items");
+  await sub.save();
+  await removeUpload(old);
   res.json({ attempt: await attemptView(sub, test) });
 }));
 

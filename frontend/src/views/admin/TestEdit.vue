@@ -182,7 +182,8 @@ async function saveNew() {
             <input type="checkbox" :checked="chosenIds.has(q._id)" @change="toggle(q)">
             <div class="q-preview">
               <b>{{ q.text }}</b>
-              <div v-if="q.type === 'program'" class="opts"><span>тестів: {{ q.tests?.length || 0 }}</span></div>
+              <div v-if="q.type === 'scratch'" class="opts"><span>вимог: {{ q.requirements?.length || 0 }}</span></div>
+              <div v-else-if="q.type === 'program'" class="opts"><span>тестів: {{ q.tests?.length || 0 }}</span></div>
               <div v-else-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted?.join(" / ") }}</span></div>
               <div v-else class="opts"><span v-for="(o, k) in q.options" :key="k" :class="{ ok: o.correct }">{{ o.correct ? "✓" : q.type === "order" ? `${k + 1}.` : "•" }} {{ o.text || (o.image ? "[зображення]" : "") }}{{ o.match ? ` → ${o.match}` : "" }}</span></div>
             </div>

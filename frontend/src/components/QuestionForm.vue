@@ -1,5 +1,7 @@
 <script setup>
-import { computed, ref, defineAsyncComponent } from "vue";
+import { computed, ref, defineAsyncComponent, onMounted } from "vue";
+import { api } from "../api.js";
+import { requirementCatalog, loadRequirementCatalog, catalogEntry, REQUIREMENT_PRESETS, playerUrl } from "../scratch.js";
 import ImageInput from "./ImageInput.vue";
 import Icon from "./Icon.vue";
 import { GRADES, SUBJECTS, topicsFor, topicTitle } from "../lookups.js";
@@ -30,6 +32,12 @@ function setType(type) {
     q.value.options.forEach((o, k) => { o.correct = k === first; });
   }
   if (type === "text" && !q.value.accepted?.length) q.value.accepted = [""];
+  if (type === "scratch") {
+    if (!q.value.requirements?.length) q.value.requirements = [{ check: "greenflag", min: null, value: "" }, { check: "loop", min: null, value: "" }];
+    if (!q.value.subject || q.value.subject === "geography") q.value.subject = "informatics";
+    loadRequirementCatalog().catch(() => {});
+    return;
+  }
   if (type === "program") {
     if (!q.value.tests?.length) q.value.tests = [blankTest(), blankTest()];
     if (!q.value.subject || q.value.subject === "geography") q.value.subject = "informatics";
@@ -52,6 +60,44 @@ function move(o, d) {
   [list[i], list[j]] = [list[j], list[i]];
 }
 const addAccepted = () => q.value.accepted.push("");
+
+// --- Scratch: вимоги, заготовка, перевірка на прикладі.
+onMounted(() => { if (q.value.type === "scratch") loadRequirementCatalog().catch(() => {}); });
+const countKinds = computed(() => requirementCatalog.value.filter((r) => r.kind === "count"));
+const usageKinds = computed(() => requirementCatalog.value.filter((r) => r.kind !== "count"));
+const addRequirement = (check = "condition", min = null) => {
+  if (q.value.requirements.some((r) => r.check === check && check !== "opcode")) return;
+  q.value.requirements.push({ check, min, value: "" });
+};
+const addPreset = (preset) => preset.items.forEach((r) => addRequirement(r.check, r.min ?? null));
+const removeRequirement = (i) => q.value.requirements.splice(i, 1);
+const starterBusy = ref(false);
+const scratchError = ref("");
+async function uploadStarter(event) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  starterBusy.value = true;
+  scratchError.value = "";
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    q.value.starterFile = (await api.post("/api/admin/scratch/upload", form)).url;
+  } catch (e) { scratchError.value = e.message; } finally { starterBusy.value = false; }
+}
+const sample = ref(null);
+async function analyzeSample(event) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  scratchError.value = "";
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("requirements", JSON.stringify(q.value.requirements.map(cleanRequirement)));
+    sample.value = { name: file.name, ...(await api.post("/api/admin/scratch/analyze", form)) };
+  } catch (e) { scratchError.value = e.message; sample.value = null; }
+}
 
 // --- Програма: тести й автозаповнення очікуваного виводу еталонним розв'язком.
 const blankTest = () => ({ input: "", output: "", hidden: false });
@@ -83,7 +129,7 @@ export function blankQuestion(extra = {}) {
   return {
     subject: defaultSubject(), text: "", image: "", code: "", mono: false, type: "single",
     options: [option(true), option(), option(), option()], accepted: [""], caseSensitive: false,
-    starter: "", solution: "", tests: [],
+    starter: "", solution: "", tests: [], starterFile: "", requirements: [],
     explanation: "", points: 1, topic: null, grade: null, ...extra
   };
 }
@@ -94,10 +140,13 @@ export function questionToForm(q) {
     _id: q._id, subject: q.subject || "geography", text: q.text, image: q.image || "", code: q.code || "", mono: Boolean(q.mono),
     type: q.type, caseSensitive: Boolean(q.caseSensitive), accepted: q.accepted?.length ? [...q.accepted] : [""],
     starter: q.starter || "", solution: q.solution || "", tests: (q.tests || []).map((t) => ({ input: t.input || "", output: t.output || "", hidden: Boolean(t.hidden) })),
+    starterFile: q.starterFile || "", requirements: (q.requirements || []).map((r) => ({ check: r.check, min: r.min ?? null, value: r.value || "" })),
     options: (q.options || []).map((o) => ({ text: o.text || "", image: o.image || "", correct: Boolean(o.correct), match: o.match || "", _extra: q.type === "match" && !(o.text || "").trim() && !o.image })),
     explanation: q.explanation || "", points: q.points, topic: q.topic?._id || q.topic || null, grade: q.grade ?? null
   };
 }
+
+export const cleanRequirement = (r) => ({ check: r.check, min: r.min ? Number(r.min) : null, value: r.check === "opcode" ? (r.value || "").trim() : "" });
 
 // Форма → тіло запиту: прибираємо порожні рядки й службові поля.
 export function formToBody(form) {
@@ -105,7 +154,7 @@ export function formToBody(form) {
   const filled = (o) => (o.text || "").trim() || o.image;
   let options = q.options;
   if (q.type === "match") options = options.filter((o) => (o._extra ? o.match.trim() : filled(o) || o.match.trim()));
-  else if (q.type !== "text" && q.type !== "program") options = options.filter(filled);
+  else if (!["text", "program", "scratch"].includes(q.type)) options = options.filter(filled);
   else options = [];
   const program = q.type === "program";
   return {
@@ -115,7 +164,9 @@ export function formToBody(form) {
     starter: program ? q.starter : "",
     solution: program ? q.solution : "",
     tests: program ? q.tests.filter((t) => t.input.trim() || t.output.trim()) : [],
-    ...(program ? { mono: false } : {})
+    starterFile: q.type === "scratch" ? q.starterFile : "",
+    requirements: q.type === "scratch" ? q.requirements.map(cleanRequirement) : [],
+    ...(program || q.type === "scratch" ? { mono: false } : {})
   };
 }
 </script>
@@ -233,7 +284,47 @@ export function formToBody(form) {
       </div>
     </div>
 
-    <label v-if="q.type !== 'text' && q.type !== 'program'" class="check"><input v-model="q.mono" type="checkbox"> Варіанти — код (моноширинний шрифт, відступи зберігаються)</label>
+    <!-- Проєкт Scratch -->
+    <div v-else-if="q.type === 'scratch'" class="stack">
+      <div>
+        <span class="label">Вимоги до проєкту <span class="muted small">(перевіряються автоматично; бал — частка виконаних)</span></span>
+        <div v-for="(r, i) in q.requirements" :key="i" class="req-edit">
+          <select v-model="r.check" :aria-label="`Вимога ${i + 1}`">
+            <optgroup label="Кількість"><option v-for="c in countKinds" :key="c.key" :value="c.key">{{ c.label }}</option></optgroup>
+            <optgroup label="Використано в скриптах"><option v-for="c in usageKinds" :key="c.key" :value="c.key">{{ c.label }}</option></optgroup>
+          </select>
+          <input v-if="r.check === 'opcode'" v-model="r.value" type="text" class="code req-extra" placeholder="motion_glideto" maxlength="100" aria-label="Код блока">
+          <input v-else v-model.number="r.min" type="number" min="1" max="1000" class="req-extra" :placeholder="catalogEntry(r.check)?.kind === 'count' ? `≥ ${catalogEntry(r.check)?.min}` : 'разів ≥ 1'" :aria-label="`Мінімум для вимоги ${i + 1}`">
+          <button class="btn btn-sm btn-icon btn-danger" type="button" title="Видалити вимогу" @click="removeRequirement(i)"><Icon name="trash" :size="16" /></button>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" type="button" :disabled="q.requirements.length >= 30" @click="addRequirement()"><Icon name="plus" :size="16" /> Додати вимогу</button>
+          <span class="muted small">Типові набори:</span>
+          <button v-for="p in REQUIREMENT_PRESETS" :key="p.title" class="chip" type="button" @click="addPreset(p)">+ {{ p.title }}</button>
+        </div>
+        <p class="hint">Зараховуються лише блоки, приєднані до скриптів із «капелюшком» (напр. «коли натиснуто ⚑»): розкидані по полю блоки не враховуються. Без вимог бал нараховується за сам факт здачі — тоді оцініть роботу вручну.</p>
+      </div>
+      <div class="row">
+        <span class="label mb0">Заготовка для учнів:</span>
+        <template v-if="q.starterFile">
+          <a :href="q.starterFile" download="заготовка.sb3" class="small">заготовка.sb3</a>
+          <a :href="playerUrl(q.starterFile)" target="_blank" class="small">переглянути</a>
+          <button class="btn btn-sm btn-ghost btn-danger" type="button" @click="q.starterFile = ''">Прибрати</button>
+        </template>
+        <label class="btn btn-sm" :class="{ disabled: starterBusy }"><Icon name="upload" :size="16" /> {{ starterBusy ? "Завантаження…" : q.starterFile ? "Замінити" : "Завантажити .sb3" }}<input type="file" accept=".sb3" hidden :disabled="starterBusy" @change="uploadStarter"></label>
+        <span class="muted small">(необов’язково: напр. готові спрайти й фон)</span>
+      </div>
+      <div>
+        <label class="btn btn-sm"><Icon name="check" :size="16" /> Перевірити вимоги на прикладі…<input type="file" accept=".sb3" hidden @change="analyzeSample"></label>
+        <div v-if="sample" class="alert alert-info small mt">
+          <b>{{ sample.name }}</b>: спрайтів {{ sample.summary.totals.sprites }}, скриптів {{ sample.summary.totals.scripts }}, блоків {{ sample.summary.totals.blocks }}<template v-if="sample.summary.totals.looseBlocks"> (ще {{ sample.summary.totals.looseBlocks }} не приєднано)</template>
+          <ul style="margin: 6px 0 0; padding-left: 18px"><li v-for="(c, i) in sample.checks" :key="i">{{ c.passed ? "✓" : "✗" }} {{ c.label }} <span class="muted">({{ c.count }})</span></li></ul>
+        </div>
+      </div>
+      <p v-if="scratchError" class="alert alert-error small">{{ scratchError }}</p>
+    </div>
+
+    <label v-if="!['text', 'program', 'scratch'].includes(q.type)" class="check"><input v-model="q.mono" type="checkbox"> Варіанти — код (моноширинний шрифт, відступи зберігаються)</label>
     <label class="field"><span>Пояснення (показується учням у розборі)</span><textarea v-model="q.explanation" rows="2" maxlength="5000" /></label>
     <div class="grid grid-4">
       <label class="field"><span>Предмет</span>

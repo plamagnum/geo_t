@@ -40,7 +40,7 @@ export function errorHandler(err, req, res, next) { // eslint-disable-line no-un
     message = "Занадто великий запит";
   } else if (err.name === "MulterError") {
     status = 400;
-    message = err.code === "LIMIT_FILE_SIZE" ? "Файл завеликий (макс. 5 МБ)" : err.message;
+    message = err.code === "LIMIT_FILE_SIZE" ? `Файл завеликий (макс. ${req.fileLimitMb || 5} МБ)` : err.message;
   }
   if (status >= 500) console.error(err);
   res.status(status).json({ error: status >= 500 && process.env.NODE_ENV === "production" ? "Помилка сервера" : message, details: err.details });

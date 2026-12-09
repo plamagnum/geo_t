@@ -189,7 +189,8 @@ async function exportJson() {
                 <b>{{ q.text }}</b>
               </div>
               <pre v-if="q.code" class="code-block small-code">{{ q.code }}</pre>
-              <div v-if="q.type === 'program'" class="opts"><span>тестів: {{ q.tests?.length || 0 }}<template v-if="q.tests?.some((t) => t.hidden)"> (прихованих: {{ q.tests.filter((t) => t.hidden).length }})</template></span></div>
+              <div v-if="q.type === 'scratch'" class="opts"><span>вимог: {{ q.requirements?.length || 0 }}<template v-if="q.starterFile"> · є заготовка</template></span></div>
+              <div v-else-if="q.type === 'program'" class="opts"><span>тестів: {{ q.tests?.length || 0 }}<template v-if="q.tests?.some((t) => t.hidden)"> (прихованих: {{ q.tests.filter((t) => t.hidden).length }})</template></span></div>
               <div v-else-if="q.type === 'text'" class="opts"><span class="ok">✓ {{ q.accepted.join(" / ") }}</span></div>
               <div v-else-if="q.type === 'order'" class="opts"><span v-for="(o, i) in q.options" :key="i" :class="{ mono: q.mono }">{{ i + 1 }}. {{ o.text || "[зображення]" }}</span></div>
               <div v-else-if="q.type === 'match'" class="opts"><span v-for="(o, i) in q.options" :key="i">{{ o.text || o.image ? `${o.text || "[зображення]"} → ${o.match}` : `(зайве) ${o.match}` }}</span></div>
