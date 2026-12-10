@@ -2,6 +2,7 @@
 // Не залежить від Vue: компонент OutlineEditor.vue лише керує ним.
 import { MAPS } from "./maps.js";
 import { STAMPS, COLORS, circle } from "./stamps.js";
+import { ZONES, MAP_ZONES } from "./zones.js";
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const W = 1000;
@@ -155,9 +156,26 @@ export function buildBase(data, key) {
     const [x, y] = project(lon, lat);
     return { name, x, y, type };
   });
-  const base = { key, title: map.title, W, H, land, coast, lakes, lakeShore, rivers, borders, graticule, gridLines, equator, special, answers };
+  const base = { key, title: map.title, W, H, project, visible, land, coast, lakes, lakeShore, rivers, borders, graticule, gridLines, equator, special, answers, zonePaths: null };
   bases.set(key, base);
   return base;
+}
+
+// Еталонні природні зони: багатокутники в координатах основи (будуються один раз на карту).
+export function attachZones(base, zonesData) {
+  if (!zonesData || base.zonePaths) return base.zonePaths;
+  const keys = MAP_ZONES[base.key] || [];
+  base.zonePaths = keys.map((key) => {
+    const path = new Path2D();
+    decode(zonesData.zones[key], zonesData.scale).forEach((ring) => {
+      const points = ring.map(([lon, lat]) => base.project(lon, lat));
+      if (!base.visible(points)) return;
+      points.forEach(([x, y], k) => (k ? path.lineTo(x, y) : path.moveTo(x, y)));
+      path.closePath();
+    });
+    return { key, color: ZONES[key].color, path };
+  });
+  return base.zonePaths;
 }
 
 // ---------------------------------------------------------------- Малювання
@@ -176,6 +194,16 @@ function paintBase(target, base, f, ratio, layers) {
   target.fillRect(0, 0, base.W, base.H);
   target.fillStyle = "#fffdf6";
   target.fill(base.land, "evenodd");
+  if (layers.zones && base.zonePaths) {
+    target.save();
+    target.clip(base.land, "evenodd");
+    target.globalAlpha = 0.85;
+    base.zonePaths.forEach(({ color, path }) => {
+      target.fillStyle = color;
+      target.fill(path, "evenodd");
+    });
+    target.restore();
+  }
   if (layers.water) {
     target.fillStyle = "#dcedf6";
     target.fill(base.lakes, "evenodd");
@@ -292,7 +320,7 @@ export function drawObject(target, o) {
       o.points.forEach(([x, y], k) => (k ? target.lineTo(x, y) : target.moveTo(x, y)));
       if (o.type === "area") {
         target.closePath();
-        target.globalAlpha = 0.3;
+        target.globalAlpha = o.zone ? 0.7 : 0.3;
         target.fill();
         target.globalAlpha = 1;
       }
@@ -387,13 +415,19 @@ export function stampIconUrl(symbol, color, size = 30) {
 }
 
 // Повне зображення карти (без масштабу) для збереження/здачі.
-export function renderMapImage(data, key, objects, { width = 2000, header = "", footer = "", layers = {}, answers = false } = {}) {
+export function renderMapImage(data, key, objects, { width = 2000, header = "", footer = "", layers = {}, answers = false, zones = null, legend = [], note = "" } = {}) {
   const base = buildBase(data, key);
+  attachZones(base, zones);
   const headerH = header ? Math.round(width * 0.045) : 0;
   const mapH = Math.round(width / (base.W / base.H));
+  // Легенда природних зон — смуга під картою.
+  const font = Math.round(width * 0.011);
+  const columns = Math.max(1, Math.floor(width / (font * 26)));
+  const rowH = Math.round(font * 1.9);
+  const legendH = legend.length ? Math.ceil(legend.length / columns) * rowH + rowH * (note ? 1.6 : 0.6) : 0;
   const out = document.createElement("canvas");
   out.width = width;
-  out.height = mapH + headerH;
+  out.height = mapH + headerH + legendH;
   const octx = out.getContext("2d");
   octx.fillStyle = "#fff";
   octx.fillRect(0, 0, out.width, out.height);
@@ -419,6 +453,29 @@ export function renderMapImage(data, key, objects, { width = 2000, header = "", 
   paintObjects(mctx, objects, f, 1, null);
   if (answers) paintAnswers(mctx, base, f, 1);
   octx.drawImage(mapCanvas, 0, headerH);
+  if (legendH) {
+    const top = headerH + mapH + rowH * 0.3;
+    const colW = width / columns;
+    octx.font = `${font}px system-ui, sans-serif`;
+    octx.textBaseline = "middle";
+    octx.textAlign = "left";
+    legend.forEach(({ name, color }, i) => {
+      const x = 20 + (i % columns) * colW;
+      const y = top + Math.floor(i / columns) * rowH + rowH / 2;
+      octx.fillStyle = color;
+      octx.fillRect(x, y - font * 0.6, font * 2, font * 1.2);
+      octx.strokeStyle = "#555";
+      octx.lineWidth = 1;
+      octx.strokeRect(x, y - font * 0.6, font * 2, font * 1.2);
+      octx.fillStyle = "#24332a";
+      octx.fillText(name, x + font * 2.6, y, colW - font * 3.2);
+    });
+    if (note) {
+      octx.font = `${Math.round(font * 0.85)}px system-ui, sans-serif`;
+      octx.fillStyle = "#666";
+      octx.fillText(note, 20, out.height - rowH * 0.6);
+    }
+  }
   return out;
 }
 
@@ -441,7 +498,9 @@ export class OutlineEditor {
     this.color = COLORS[0][0];
     this.size = 4;
     this.stamp = "city";
-    this.layers = { grid: true, water: true, borders: true, answers: false };
+    this.zone = null;
+    this.zonesData = null;
+    this.layers = { grid: true, water: true, borders: true, answers: false, zones: false };
     this.css = { w: 0, h: 0, dpr: 1 };
     this.draft = null;
     this.baseDirty = true;
@@ -456,6 +515,7 @@ export class OutlineEditor {
   setMap(key, objects = []) {
     this.key = MAPS[key] ? key : "world";
     this.base = buildBase(this.data, this.key);
+    attachZones(this.base, this.zonesData);
     this.objects = JSON.parse(JSON.stringify(objects || []));
     this.undoStack = [];
     this.redoStack = [];
@@ -476,6 +536,12 @@ export class OutlineEditor {
 
   getObjects() {
     return JSON.parse(JSON.stringify(this.objects));
+  }
+
+  setZonesData(zonesData) {
+    this.zonesData = zonesData;
+    attachZones(this.base, zonesData);
+    this.schedule(true);
   }
 
   setLayers(layers) {
@@ -658,6 +724,7 @@ export class OutlineEditor {
       case "pen":
       case "area":
         this.draft = { type: this.tool, color, w, points: [p] };
+        if (this.tool === "area" && this.zone) this.draft.zone = this.zone;
         return { type: "draw" };
       case "line":
       case "arrow":

@@ -111,7 +111,7 @@ async function remove() {
 
         <!-- Контурна карта -->
         <template v-else>
-          <OutlineEditor :map-key="sub.mapWork?.baseMap || 'world'" :objects="sub.objects" read-only allow-answers :export-name="`${sub.student?.name}, ${classLabel(sub.grade, sub.classLetter)} клас`" />
+          <OutlineEditor :map-key="sub.mapWork?.baseMap || 'world'" :objects="sub.objects" read-only allow-answers allow-zones :palette="sub.mapWork?.palette" :export-name="`${sub.student?.name}, ${classLabel(sub.grade, sub.classLetter)} клас`" />
           <p v-if="sub.mapImage" class="small"><a :href="sub.mapImage" target="_blank" rel="noopener">Відкрити знімок, надісланий учнем</a></p>
         </template>
       </div>

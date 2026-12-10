@@ -171,6 +171,12 @@ test("контурна карта: чернетка, здача з зображ�
   assert.equal(mw.status, 201, mw.text);
   const bad = await admin.post("/api/admin/mapworks").send({ title: "x", baseMap: "mars" });
   assert.equal(bad.status, 400);
+  assert.equal(mw.body.mapWork.palette, "default");
+  const badPalette = await admin.post("/api/admin/mapworks").send({ title: "x", baseMap: "africa", palette: "rainbow" });
+  assert.equal(badPalette.status, 400);
+  const zones = await admin.put(`/api/admin/mapworks/${mw.body.mapWork._id}`).send({ title: "Рельєф Африки", baseMap: "africa", grade: 8, palette: "zones", tasks: ["Зафарбуй природні зони"] });
+  assert.equal(zones.status, 200, zones.text);
+  assert.equal(zones.body.mapWork.palette, "zones");
   const dueAt = new Date(Date.now() - 1000).toISOString();
   const a = await admin.post("/api/admin/assignments").send({ kind: "map", mapWork: mw.body.mapWork._id, targets: grades(8), availableFrom: new Date(Date.now() - 5000).toISOString(), dueAt, allowLate: true });
   assert.equal(a.status, 201, a.text);
@@ -178,6 +184,7 @@ test("контурна карта: чернетка, здача з зображ�
 
   const view = await student.get(`/api/student/assignments/${id}/map`);
   assert.equal(view.body.mapWork.baseMap, "africa");
+  assert.equal(view.body.mapWork.palette, "zones");
   assert.equal(view.body.submission, null);
   const objects = [{ type: "stamp", symbol: "peak", x: 500, y: 400, r: 10, color: "#111" }];
   assert.equal((await student.put(`/api/student/assignments/${id}/map`).send({ objects })).status, 200);

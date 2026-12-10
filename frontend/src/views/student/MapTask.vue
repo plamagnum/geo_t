@@ -121,7 +121,7 @@ onBeforeUnmount(() => {
     <div v-if="blocked && editable" class="alert alert-error" style="margin-bottom: 12px">Термін здачі минув — здати роботу вже не можна.</div>
 
     <div class="outline-layout">
-      <OutlineEditor ref="editor" :map-key="info.mapWork.baseMap" :objects="sub?.objects || []" :read-only="!editable" @change="queueSave" />
+      <OutlineEditor ref="editor" :map-key="info.mapWork.baseMap" :objects="sub?.objects || []" :read-only="!editable" :palette="info.mapWork.palette" :allow-zones="sub?.status === 'checked'" @change="queueSave" />
       <aside class="stack">
         <div class="card">
           <h3>Завдання</h3>

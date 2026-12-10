@@ -4,6 +4,7 @@ import Icon from "./Icon.vue";
 import { OutlineEditor, loadGeoData, renderMapImage, stampIconUrl } from "../outline/editor.js";
 import { STAMPS, COLORS, SIZES } from "../outline/stamps.js";
 import { MAPS } from "../outline/maps.js";
+import { zonesFor, hasZones, loadZonesData, ZONES_SOURCE } from "../outline/zones.js";
 
 const props = defineProps({
   mapKey: { type: String, required: true },
@@ -11,6 +12,10 @@ const props = defineProps({
   readOnly: { type: Boolean, default: false },
   // Чи можна вмикати шар «відповіді» (підписи об'єктів) — для тренування й перевірки вчителем.
   allowAnswers: { type: Boolean, default: false },
+  // «zones» — замість звичайних кольорів області учень обирає природні зони; під картою з'являється легенда.
+  palette: { type: String, default: "default" },
+  // Чи можна вмикати еталонний шар природних зон (перевірка, тренування, розбір).
+  allowZones: { type: Boolean, default: false },
   exportName: { type: String, default: "" }
 });
 const emit = defineEmits(["change"]);
@@ -22,8 +27,13 @@ const textInput = ref(null);
 const error = ref("");
 const loading = ref(true);
 const fullscreen = ref(false);
-const ui = reactive({ tool: props.readOnly ? "pan" : "pen", color: COLORS[0][0], size: 4, stamp: "city", canUndo: false, canRedo: false, count: 0 });
-const layers = reactive({ grid: true, water: true, borders: true, answers: false });
+const ui = reactive({ tool: props.readOnly ? "pan" : "pen", color: COLORS[0][0], zone: null, size: 4, stamp: "city", canUndo: false, canRedo: false, count: 0 });
+const layers = reactive({ grid: true, water: true, borders: true, answers: false, zones: false });
+const zoneList = computed(() => zonesFor(props.mapKey));
+const zonePalette = computed(() => props.palette === "zones" && hasZones(props.mapKey));
+const zonesToggle = computed(() => props.allowZones && hasZones(props.mapKey));
+const showZoneLegend = computed(() => zonePalette.value || (zonesToggle.value && layers.zones));
+let zonesData = null;
 const text = reactive({ open: false, value: "", left: 0, top: 0, commit: null });
 let editor = null;
 let data = null;
@@ -37,7 +47,7 @@ const HINTS = {
   pen: "Малюй вільну лінію: річки, кордони, маршрути.",
   line: "Проведи пряму лінію: екватор, меридіан, маршрут.",
   arrow: "Стрілка: течії, вітри, переміщення. Теплі течії — червоні, холодні — сині.",
-  area: "Обведи область — її буде зафарбовано напівпрозорим кольором.",
+  area: "Обведи область — її буде зафарбовано напівпрозорим кольором. Для природних зон обери колір зони в рядку «Зони».",
   stamp: "Обери знак і торкнися карти, щоб поставити його.",
   text: "Торкнися карти й введи підпис.",
   eraser: "Проведи по об’єкту, щоб стерти його."
@@ -98,12 +108,33 @@ watch(() => props.readOnly, (value) => {
   editor?.setTool(ui.tool);
 });
 watch(layers, () => editor?.setLayers(layers));
+watch(() => layers.zones, async (on) => {
+  if (!on || zonesData) return;
+  try {
+    zonesData = await loadZonesData();
+    editor?.setZonesData(zonesData);
+  } catch (e) {
+    error.value = e.message;
+    layers.zones = false;
+  }
+});
+
+function pickColor(value) {
+  ui.color = value;
+  ui.zone = null;
+}
+function pickZone(zone) {
+  ui.color = zone.color;
+  ui.zone = zone.key;
+  setTool("area");
+}
 
 const setTool = (tool) => {
   ui.tool = tool;
   editor?.setTool(tool);
 };
 watch(() => ui.color, (v) => { if (editor) editor.color = v; });
+watch(() => ui.zone, (v) => { if (editor) editor.zone = v; });
 watch(() => ui.size, (v) => { if (editor) editor.size = v; });
 watch(() => ui.stamp, (v) => { if (editor) editor.stamp = v; });
 
@@ -134,7 +165,9 @@ function onKey(event) {
 document.addEventListener("keydown", onKey);
 
 function imageCanvas({ header = "", footer = "", width = 2000, answers = false } = {}) {
-  return renderMapImage(data, props.mapKey, editor.getObjects(), { header, footer, width, answers, layers });
+  const legend = showZoneLegend.value ? zoneList.value : [];
+  const note = layers.zones && zonesData ? ZONES_SOURCE : "";
+  return renderMapImage(data, props.mapKey, editor.getObjects(), { header, footer, width, answers, layers, zones: zonesData, legend, note });
 }
 
 function download() {
@@ -179,9 +212,14 @@ defineExpose({
 
     <template v-if="!readOnly">
       <div class="choices" aria-label="Колір">
-        <button v-for="[value, label] in COLORS" :key="value" type="button" class="choice choice-color" :title="label" :aria-label="label" :aria-pressed="ui.color === value" @click="ui.color = value"><span :style="{ background: value }" /></button>
+        <button v-for="[value, label] in COLORS" :key="value" type="button" class="choice choice-color" :title="label" :aria-label="label" :aria-pressed="!ui.zone && ui.color === value" @click="pickColor(value)"><span :style="{ background: value }" /></button>
         <span class="sep" />
         <button v-for="[value, label] in SIZES" :key="value" type="button" class="choice choice-size" :title="label" :aria-label="label" :aria-pressed="ui.size === value" @click="ui.size = value"><span :style="{ width: `${value + 2}px`, height: `${value + 2}px` }" /></button>
+      </div>
+      <div v-if="zonePalette" class="choices zone-choices" aria-label="Природні зони">
+        <span class="small muted">Зони:</span>
+        <button v-for="z in zoneList" :key="z.key" type="button" class="choice choice-zone" :title="z.name" :aria-label="z.name" :aria-pressed="ui.zone === z.key" @click="pickZone(z)"><span :style="{ background: z.color }" /></button>
+        <span v-if="ui.zone" class="small zone-current">{{ zoneList.find((z) => z.key === ui.zone)?.name }}</span>
       </div>
       <div v-if="ui.tool === 'stamp'" class="choices" aria-label="Умовні знаки">
         <button v-for="s in stampIcons" :key="s.key" type="button" class="choice choice-stamp" :title="s.name" :aria-label="s.name" :aria-pressed="ui.stamp === s.key" @click="ui.stamp = s.key"><img :src="s.url" alt=""></button>
@@ -208,7 +246,12 @@ defineExpose({
       <label class="check"><input v-model="layers.water" type="checkbox"> Річки й озера</label>
       <label class="check"><input v-model="layers.borders" type="checkbox"> Кордони</label>
       <label v-if="allowAnswers" class="check"><input v-model="layers.answers" type="checkbox"> Показати відповіді</label>
+      <label v-if="zonesToggle" class="check"><input v-model="layers.zones" type="checkbox"> Природні зони (еталон)</label>
     </div>
+    <div v-if="showZoneLegend" class="zone-legend" aria-label="Легенда природних зон">
+      <span v-for="z in zoneList" :key="z.key" class="zone-legend-item"><i :style="{ background: z.color }" />{{ z.name }}</span>
+    </div>
+    <p v-if="layers.zones" class="muted small mb0">{{ ZONES_SOURCE }}</p>
     <p v-if="!readOnly" class="hint-line">{{ HINTS[ui.tool] }}</p>
   </div>
 </template>

@@ -2,6 +2,7 @@
 import { ref, watch, computed } from "vue";
 import { auth } from "../../store.js";
 import { MAPS, MAP_LIST } from "../../outline/maps.js";
+import { hasZones } from "../../outline/zones.js";
 import OutlineEditor from "../../components/OutlineEditor.vue";
 import MapLegend from "../../components/MapLegend.vue";
 import Icon from "../../components/Icon.vue";
@@ -25,6 +26,8 @@ watch(mapKey, (key) => {
 function save(list) {
   try { localStorage.setItem(`kontur:${mapKey.value}`, JSON.stringify(list)); } catch { /* немає місця */ }
 }
+const zonesPalette = ref(localStorage.getItem("kontur:palette") === "zones");
+watch(zonesPalette, (on) => localStorage.setItem("kontur:palette", on ? "zones" : "default"));
 const home = computed(() => (auth.user ? (auth.user.role === "admin" ? "/admin" : "/student") : "/login"));
 </script>
 
@@ -37,17 +40,20 @@ const home = computed(() => (auth.user ? (auth.user.role === "admin" ? "/admin" 
   <main class="page page-wide">
     <div class="row between" style="margin-bottom: 10px">
       <h1 class="mb0">Контурна карта: {{ map.title }}</h1>
-      <label class="field" style="min-width: 220px"><span class="sr-only">Карта</span>
-        <select v-model="mapKey"><option v-for="m in MAP_LIST" :key="m.key" :value="m.key">{{ m.title }}</option></select>
-      </label>
+      <div class="row">
+        <label v-if="hasZones(mapKey)" class="check"><input v-model="zonesPalette" type="checkbox"> Палітра природних зон</label>
+        <label class="field" style="min-width: 220px"><span class="sr-only">Карта</span>
+          <select v-model="mapKey"><option v-for="m in MAP_LIST" :key="m.key" :value="m.key">{{ m.title }}</option></select>
+        </label>
+      </div>
     </div>
     <div class="outline-layout">
-      <OutlineEditor :key="mapKey" :map-key="mapKey" :objects="objects" allow-answers :export-name="auth.user?.name || 'Учень(-иця): ______________'" @change="save" />
+      <OutlineEditor :key="mapKey" :map-key="mapKey" :objects="objects" allow-answers allow-zones :palette="zonesPalette ? 'zones' : 'default'" :export-name="auth.user?.name || 'Учень(-иця): ______________'" @change="save" />
       <aside class="stack">
         <div class="card">
           <h3>Завдання для тренування</h3>
           <ol class="tasks-list"><li v-for="(t, i) in map.tasks" :key="i">{{ t }}</li></ol>
-          <p class="muted small">Увімкни «Показати відповіді», щоб перевірити себе. Позначки зберігаються на цьому пристрої.</p>
+          <p class="muted small">Увімкни «Показати відповіді» або «Природні зони (еталон)», щоб перевірити себе. Позначки зберігаються на цьому пристрої.</p>
         </div>
         <div class="card"><h3>Умовні знаки</h3><MapLegend /></div>
       </aside>

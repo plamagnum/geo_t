@@ -4,6 +4,7 @@ import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
 import { GRADES, loadTopics, topics, topicTitle } from "../../lookups.js";
 import { MAPS, MAP_LIST } from "../../outline/maps.js";
+import { hasZones, zoneTasks } from "../../outline/zones.js";
 import Modal from "../../components/Modal.vue";
 import OutlineEditor from "../../components/OutlineEditor.vue";
 import Icon from "../../components/Icon.vue";
@@ -20,17 +21,20 @@ onMounted(() => { load(); loadTopics().catch(notifyError); });
 
 function edit(m) {
   editing.value = m
-    ? { _id: m._id, title: m.title, topic: m.topic?._id || null, grade: m.grade, baseMap: m.baseMap, instructions: m.instructions, tasksText: m.tasks.join("\n"), maxScore: m.maxScore }
-    : { title: "", topic: null, grade: null, baseMap: "africa", instructions: "", tasksText: MAPS.africa.tasks.join("\n"), maxScore: 12 };
+    ? { _id: m._id, title: m.title, topic: m.topic?._id || null, grade: m.grade, baseMap: m.baseMap, palette: m.palette || "default", instructions: m.instructions, tasksText: m.tasks.join("\n"), maxScore: m.maxScore }
+    : { title: "", topic: null, grade: null, baseMap: "africa", palette: "default", instructions: "", tasksText: MAPS.africa.tasks.join("\n"), maxScore: 12 };
 }
 function useDefaultTasks() {
-  editing.value.tasksText = (MAPS[editing.value.baseMap]?.tasks || []).join("\n");
+  const map = MAPS[editing.value.baseMap];
+  const zones = editing.value.palette === "zones" && hasZones(editing.value.baseMap);
+  editing.value.tasksText = (zones ? zoneTasks(map.title) : map?.tasks || []).join("\n");
 }
 
 async function save() {
   busy.value = true;
   try {
     const { _id, tasksText, ...rest } = editing.value;
+    if (!hasZones(rest.baseMap)) rest.palette = "default";
     const body = { ...rest, tasks: tasksText.split("\n").map((s) => s.trim()).filter(Boolean) };
     if (_id) await api.put(`/api/admin/mapworks/${_id}`, body);
     else await api.post("/api/admin/mapworks", body);
@@ -58,7 +62,7 @@ async function remove(m) {
       <tbody>
         <tr v-for="m in list" :key="m._id">
           <td><b>{{ m.title }}</b><div class="muted small">{{ m.topic?.title }}</div></td>
-          <td data-label="Основа">{{ MAPS[m.baseMap]?.title }}</td>
+          <td data-label="Основа">{{ MAPS[m.baseMap]?.title }}<div v-if="m.palette === 'zones'" class="muted small">природні зони</div></td>
           <td data-label="Клас">{{ m.grade || "—" }}</td>
           <td data-label="Завдань">{{ m.tasks.length }}</td>
           <td class="actions">
@@ -80,10 +84,11 @@ async function remove(m) {
         <label class="field"><span>Тема</span><select v-model="editing.topic"><option :value="null">—</option><option v-for="t in topics" :key="t._id" :value="t._id">{{ topicTitle(t) }}</option></select></label>
         <label class="field"><span>Клас</span><select v-model="editing.grade"><option :value="null">—</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select></label>
       </div>
+      <label v-if="hasZones(editing.baseMap)" class="check"><input type="checkbox" :checked="editing.palette === 'zones'" @change="editing.palette = $event.target.checked ? 'zones' : 'default'"> Палітра «Природні зони» — учень зафарбовує області кольорами зон, під картою легенда</label>
       <label class="field"><span>Інструкція</span><textarea v-model="editing.instructions" rows="2" maxlength="3000" placeholder="Наприклад: користуйся атласом, підписуй об’єкти синім кольором…" /></label>
       <label class="field"><span>Завдання (кожне з нового рядка)</span><textarea v-model="editing.tasksText" rows="6" /></label>
       <div class="row"><button class="btn btn-sm" type="button" @click="useDefaultTasks">Підставити типові завдання для цієї карти</button></div>
-      <div><span class="label">Попередній перегляд основи</span><OutlineEditor :key="editing.baseMap" :map-key="editing.baseMap" read-only allow-answers /></div>
+      <div><span class="label">Попередній перегляд основи</span><OutlineEditor :key="editing.baseMap" :map-key="editing.baseMap" read-only allow-answers allow-zones :palette="editing.palette" /></div>
     </form>
     <template #foot>
       <button class="btn" type="button" @click="editing = null">Скасувати</button>
@@ -92,6 +97,6 @@ async function remove(m) {
   </Modal>
 
   <Modal v-if="preview" :title="MAPS[preview]?.title" wide @close="preview = ''">
-    <OutlineEditor :map-key="preview" read-only allow-answers />
+    <OutlineEditor :map-key="preview" read-only allow-answers allow-zones />
   </Modal>
 </template>

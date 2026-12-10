@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { MapWork, Assignment } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
-import { MAP_KEYS } from "../../config.js";
+import { MAP_KEYS, MAP_PALETTES } from "../../config.js";
 import { grade, optionalId } from "./common.js";
 
 const router = Router();
@@ -11,6 +11,7 @@ const schema = z.object({
   topic: optionalId,
   grade,
   baseMap: z.enum(MAP_KEYS, { message: "оберіть основу карти" }),
+  palette: z.enum(MAP_PALETTES).optional().default("default"),
   instructions: z.string().max(3000).optional().default(""),
   tasks: z.array(z.string().trim().min(1).max(500)).max(50).default([]),
   maxScore: z.coerce.number().int().min(1).max(100).default(12)

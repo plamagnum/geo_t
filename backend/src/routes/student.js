@@ -28,7 +28,7 @@ router.get("/assignments", ah(async (req, res) => {
   const now = new Date();
   const assignments = await Assignment.find(assignmentFilterFor(req.user, now))
     .populate("test", "title description questions settings")
-    .populate("mapWork", "title baseMap instructions tasks maxScore")
+    .populate("mapWork", "title baseMap palette instructions tasks maxScore")
     .sort({ dueAt: 1, createdAt: -1 });
   const subs = await Submission.find({ student: req.user._id, assignment: { $in: assignments.map((a) => a._id) } }).sort({ attempt: 1 });
   const byAssignment = new Map();
@@ -194,7 +194,7 @@ async function mapContext(req) {
 
 const mapView = (assignment, mapWork, sub) => ({
   assignment: { id: assignment._id, title: assignment.title || mapWork.title, note: assignment.note, dueAt: assignment.dueAt, allowLate: assignment.allowLate },
-  mapWork: { id: mapWork._id, title: mapWork.title, baseMap: mapWork.baseMap, instructions: mapWork.instructions, tasks: mapWork.tasks, maxScore: mapWork.maxScore },
+  mapWork: { id: mapWork._id, title: mapWork.title, baseMap: mapWork.baseMap, palette: mapWork.palette || "default", instructions: mapWork.instructions, tasks: mapWork.tasks, maxScore: mapWork.maxScore },
   submission: sub ? { ...summary(sub), objects: sub.mapObjects || [], image: sub.mapImage } : null
 });
 
