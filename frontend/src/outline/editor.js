@@ -572,6 +572,26 @@ function drawArrowHead(target, a, b, size) {
   target.fill();
 }
 
+// Балончик: мазок малюється далеко за межами полотна, а на місце повертається лише його розмита тінь.
+// shadowBlur працює в усіх браузерах (на відміну від ctx.filter).
+function drawSpray(target, o) {
+  const m = target.getTransform();
+  const k = Math.hypot(m.a, m.b) || 1;
+  const shift = 20000 / k;
+  target.shadowColor = o.color;
+  target.shadowBlur = o.w * 0.55 * k;
+  target.shadowOffsetX = 20000;
+  target.globalAlpha = o.zone ? 0.75 : 0.6;
+  target.beginPath();
+  if (o.points.length === 1) {
+    target.arc(o.points[0][0] - shift, o.points[0][1], o.w / 2, 0, Math.PI * 2);
+    target.fill();
+  } else {
+    o.points.forEach(([x, y], k2) => (k2 ? target.lineTo(x - shift, y) : target.moveTo(x - shift, y)));
+    target.stroke();
+  }
+}
+
 export function drawObject(target, o) {
   target.save();
   target.strokeStyle = o.color;
@@ -579,7 +599,8 @@ export function drawObject(target, o) {
   target.lineWidth = o.w;
   target.lineCap = "round";
   target.lineJoin = "round";
-  if (o.type === "pen" || o.type === "area") {
+  if (o.type === "spray") drawSpray(target, o);
+  else if (o.type === "pen" || o.type === "area") {
     if (o.points.length === 1) {
       target.beginPath();
       target.arc(o.points[0][0], o.points[0][1], o.w / 2, 0, Math.PI * 2);
@@ -981,7 +1002,7 @@ export class OutlineEditor {
       const t = length ? clamp(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / length, 0, 1) : 0;
       return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy);
     };
-    if (o.type === "pen" || o.type === "area") {
+    if (o.type === "pen" || o.type === "area" || o.type === "spray") {
       if (o.points.length === 1) return Math.hypot(p[0] - o.points[0][0], p[1] - o.points[0][1]) < tolerance + o.w;
       for (let k = 1; k < o.points.length; k += 1) if (seg(p, o.points[k - 1], o.points[k]) < tolerance + o.w / 2) return true;
       return false;
@@ -1022,6 +1043,11 @@ export class OutlineEditor {
         this.draft = { type: this.tool, color, w, points: [p] };
         if (this.tool === "area" && this.zone) this.draft.zone = this.zone;
         return { type: "draw" };
+      case "spray":
+        // Ширина мазка: 12, 18 або 30 пікселів на екрані залежно від обраної товщини.
+        this.draft = { type: "spray", color, w: (this.size * 3 + 6) / s, points: [p] };
+        if (this.zone) this.draft.zone = this.zone;
+        return { type: "draw" };
       case "line":
       case "arrow":
         this.draft = { type: this.tool, color, w, a: p, b: p, head: (this.size * 2.5 + 8) / s };
@@ -1055,7 +1081,7 @@ export class OutlineEditor {
       this.clampView();
       this.schedule(true);
     } else if (d) {
-      if (d.type === "pen" || d.type === "area") {
+      if (d.type === "pen" || d.type === "area" || d.type === "spray") {
         const last = d.points[d.points.length - 1];
         if (Math.hypot(p[0] - last[0], p[1] - last[1]) * this.frame().s > 1.5) d.points.push(p);
       } else if (d.type === "line" || d.type === "arrow") d.b = p;

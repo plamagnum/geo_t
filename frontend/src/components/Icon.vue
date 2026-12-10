@@ -4,6 +4,7 @@ defineProps({ name: { type: String, required: true }, size: { type: Number, defa
 const PATHS = {
   pan: "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3",
   pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
+  spray: "M7 11h7v10H7zM9 11V8h3v3M12 8h2M17 5h.01M20 4h.01M19 8h.01M22 7h.01M20 11h.01M17 2h.01",
   line: "M5 19L19 5",
   arrow: "M5 19L19 5M10 5h9v9",
   area: "M5 8l6-4 8 5-2 9-9 2-3-6z",
