@@ -29,5 +29,5 @@ export const normalizeLetter = (value) => String(value || "").trim().toUpperCase
 
 // Ключі базових контурних карт (самі карти описані у frontend/src/outline/maps.js).
 export const MAP_KEYS = ["world", "eurasia", "europe", "africa", "northAmerica", "southAmerica", "australia", "antarctica", "ukraine"];
-// Палітра області: звичайні кольори або природні зони (з легендою й еталонним шаром).
-export const MAP_PALETTES = ["default", "zones"];
+// Палітра області: звичайні кольори, природні зони або класи річної кількості опадів.
+export const MAP_PALETTES = ["default", "zones", "precip"];

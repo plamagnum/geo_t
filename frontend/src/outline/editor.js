@@ -3,6 +3,7 @@
 import { MAPS } from "./maps.js";
 import { STAMPS, COLORS, circle } from "./stamps.js";
 import { ZONES, MAP_ZONES } from "./zones.js";
+import { PRECIP_CLASSES, PRESSURE_BELTS, WINDS, PRECIP_POINTS } from "./precip.js";
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const W = 1000;
@@ -152,11 +153,14 @@ export function buildBase(data, key) {
   const equator = parallel(0);
   const special = new Path2D();
   [23.44, -23.44, 66.56, -66.56].forEach((lat) => special.addPath(parallel(lat)));
-  const answers = map.answers.map(([name, lon, lat, type]) => {
+  const place = (list) => list.map(([name, lon, lat, type]) => {
     const [x, y] = project(lon, lat);
     return { name, x, y, type };
   });
-  const base = { key, title: map.title, W, H, project, visible, land, coast, lakes, lakeShore, rivers, borders, graticule, gridLines, equator, special, answers, zonePaths: null };
+  const answers = place(map.answers);
+  // Підписи для перевірки роботи «Опади»: лише ті, що потрапляють у рамку карти.
+  const precipAnswers = place(PRECIP_POINTS.filter((p) => !p[4] || p[4].includes(key))).filter(({ x, y }) => x > 0 && x < W && y > 0 && y < H);
+  const base = { key, title: map.title, detail: map.detail, grid: map.grid, W, H, project, visible, artificial, precipAnswers, land, coast, lakes, lakeShore, rivers, borders, graticule, gridLines, equator, special, answers, zonePaths: null };
   bases.set(key, base);
   return base;
 }
@@ -176,6 +180,268 @@ export function attachZones(base, zonesData) {
     return { key, color: ZONES[key].color, path };
   });
   return base.zonePaths;
+}
+
+// Відсікання кільця прямокутником (Сазерленд — Ходжмен).
+function clipRing(ring, [x0, y0, x1, y1]) {
+  const edges = [
+    [(p) => p[0] >= x0, (p, q) => [x0, p[1] + (q[1] - p[1]) * (x0 - p[0]) / (q[0] - p[0])]],
+    [(p) => p[0] <= x1, (p, q) => [x1, p[1] + (q[1] - p[1]) * (x1 - p[0]) / (q[0] - p[0])]],
+    [(p) => p[1] >= y0, (p, q) => [p[0] + (q[0] - p[0]) * (y0 - p[1]) / (q[1] - p[1]), y0]],
+    [(p) => p[1] <= y1, (p, q) => [p[0] + (q[0] - p[0]) * (y1 - p[1]) / (q[1] - p[1]), y1]]
+  ];
+  let output = ring;
+  for (const [inside, cross] of edges) {
+    const input = output;
+    output = [];
+    for (let i = 0; i < input.length; i += 1) {
+      const p = input[i];
+      const q = input[(i + 1) % input.length];
+      if (inside(q)) {
+        if (!inside(p)) output.push(cross(p, q));
+        output.push(q);
+      } else if (inside(p)) output.push(cross(p, q));
+    }
+    if (!output.length) return [];
+  }
+  return output;
+}
+
+// Глобальні кільця (майже вся Земля) в азимутальних проєкціях «вивертаються» біля антипода.
+// Тому кільце ріжемо на клітинки 30° × 30° і відкидаємо шматки з розривом проєкції.
+const TILE = 30;
+function tiledRings(ring) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  ring.forEach(([x, y]) => {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  });
+  if (x1 - x0 <= TILE && y1 - y0 <= TILE) return [ring];
+  const pieces = [];
+  for (let lon = Math.floor(x0 / TILE) * TILE; lon < x1; lon += TILE) {
+    for (let lat = Math.floor(y0 / TILE) * TILE; lat < y1; lat += TILE) {
+      const piece = clipRing(ring, [lon, lat, lon + TILE, lat + TILE]);
+      if (piece.length > 2) pieces.push(densify(piece));
+    }
+  }
+  return pieces;
+}
+// Довгі відрізки вздовж меж клітинок (меридіани, паралелі) у проєкції мають бути дугами, а не хордами.
+function densify(ring) {
+  const out = [];
+  ring.forEach((p, k) => {
+    const q = ring[(k + 1) % ring.length];
+    out.push(p);
+    const n = Math.floor(Math.max(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])));
+    for (let i = 1; i < n; i += 1) out.push([p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n]);
+  });
+  return out;
+}
+// Шматок біля антипода центру карти: там масштаб проєкції «вибухає» — зсув на 0,25° дає великий стрибок.
+const regular = (base, ring, points) => ring.every(([lon, lat], k) => {
+  const [x, y] = points[k];
+  const [x2, y2] = base.project(lon + 0.25, lat);
+  const [x3, y3] = base.project(lon, lat > 0 ? lat - 0.25 : lat + 0.25);
+  return Math.hypot(x2 - x, y2 - y) < base.W * 0.04 && Math.hypot(x3 - x, y3 - y) < base.W * 0.04;
+});
+
+// Опади: області за класами, ізогієти з підписами.
+export function attachPrecip(base, precipData) {
+  if (!precipData || base.precip) return base.precip;
+  // Для України — докладніші дані (сітка 0,25°).
+  const detail = base.detail && precipData.detail?.[base.detail];
+  const bandSource = detail?.bands || precipData.bands;
+  const bands = PRECIP_CLASSES.slice(1).map((c) => {
+    const path = new Path2D();
+    decode(bandSource[c.min], precipData.scale).flatMap(tiledRings).forEach((ring) => {
+      const points = ring.map(([lon, lat]) => base.project(lon, lat));
+      if (!base.visible(points) || !regular(base, ring, points)) return;
+      points.forEach(([x, y], k) => (k ? path.lineTo(x, y) : path.moveTo(x, y)));
+      path.closePath();
+    });
+    return { color: c.color, path };
+  });
+  // Для України — докладніші ізогієти; для решти карт — межі класів.
+  const lineSets = detail ? detail.lines : Object.fromEntries(PRECIP_CLASSES.slice(1).map((c) => [c.min, precipData.bands[c.min]]));
+  const lines = new Path2D();
+  const labels = [];
+  const probe = document.createElement("canvas").getContext("2d");
+  const onLand = ([x, y]) => probe.isPointInPath(base.land, x, y, "evenodd");
+  const minGap = base.W * 0.08;
+  const jump = base.W * 0.15;
+  Object.entries(lineSets).forEach(([value, text]) => {
+    decode(text, precipData.scale).forEach((ring) => {
+      const points = ring.map(([lon, lat]) => base.project(lon, lat));
+      if (!base.visible(points)) return;
+      let pen = false;
+      let run = [];
+      const flush = () => {
+        // Підпис посередині найдовшої частини лінії, що лежить на суходолі.
+        let best = [];
+        let current = [];
+        run.forEach((p) => {
+          const ok = p[0] > 20 && p[1] > 20 && p[0] < base.W - 20 && p[1] < base.H - 20 && onLand(p);
+          if (ok) current.push(p);
+          if (!ok || p === run[run.length - 1]) {
+            if (current.length > best.length) best = current;
+            current = [];
+          }
+        });
+        if (best.length > 4) {
+          const [x, y] = best[Math.floor(best.length / 2)];
+          if (!labels.some((l) => Math.hypot(l.x - x, l.y - y) < minGap)) labels.push({ x, y, text: value });
+        }
+        run = [];
+      };
+      for (let k = 1; k < ring.length; k += 1) {
+        if (base.artificial(ring[k - 1], ring[k]) || Math.hypot(points[k][0] - points[k - 1][0], points[k][1] - points[k - 1][1]) > jump) {
+          pen = false;
+          flush();
+          continue;
+        }
+        if (!pen) {
+          lines.moveTo(points[k - 1][0], points[k - 1][1]);
+          run.push(points[k - 1]);
+        }
+        lines.lineTo(points[k][0], points[k][1]);
+        run.push(points[k]);
+        pen = true;
+      }
+      flush();
+    });
+  });
+  base.precip = { bands, lines, labels };
+  return base.precip;
+}
+
+// Схема поясів атмосферного тиску й постійних вітрів (без зовнішніх даних).
+function beltsFor(base) {
+  if (base.belts) return base.belts;
+  const parallel = (path, lat, from, to) => {
+    const step = from < to ? 1 : -1;
+    for (let lon = from; step > 0 ? lon <= to : lon >= to; lon += step) {
+      const [x, y] = base.project(lon, Math.max(-89.9, Math.min(89.9, lat)));
+      path.lineTo(x, y);
+    }
+  };
+  const low = new Path2D();
+  const high = new Path2D();
+  const marks = [];
+  const inside = ([x, y]) => x > 12 && y > 12 && x < base.W - 12 && y < base.H - 12;
+  const step = Math.max(20, base.grid * 2);
+  PRESSURE_BELTS.forEach(([a, b, kind]) => {
+    const path = kind === "low" ? low : high;
+    const [x0, y0] = base.project(-180, a);
+    path.moveTo(x0, y0);
+    parallel(path, a, -180, 180);
+    parallel(path, b, 180, -180);
+    path.closePath();
+    const mid = Math.abs(a + b) / 2 > 85 ? Math.sign(a + b) * 84 : (a + b) / 2;
+    for (let lon = -180 + step / 2; lon < 180; lon += step) {
+      const p = base.project(lon, mid);
+      if (inside(p) && !marks.some((m) => m.lat === mid && Math.hypot(m.x - p[0], m.y - p[1]) < base.W * 0.12)) marks.push({ x: p[0], y: p[1], lat: mid, text: kind === "low" ? "Н" : "В", kind });
+    }
+  });
+  const winds = [];
+  WINDS.forEach(([name, [dx0, lat0], [dx1, lat1]]) => {
+    for (let lon = -180 + step / 4; lon < 180; lon += step) {
+      const points = [];
+      for (let t = 0; t <= 1.0001; t += 0.125) points.push(base.project(lon + dx0 + (dx1 - dx0) * t, lat0 + (lat1 - lat0) * t));
+      if (!points.every(inside)) continue;
+      const length = Math.hypot(points[8][0] - points[0][0], points[8][1] - points[0][1]);
+      if (length < base.W * 0.015 || length > base.W * 0.25) continue;
+      if (winds.some((w) => Math.hypot(w.points[4][0] - points[4][0], w.points[4][1] - points[4][1]) < base.W * 0.07)) continue;
+      winds.push({ name, points });
+    }
+  });
+  base.belts = { low, high, marks, winds };
+  return base.belts;
+}
+
+function paintReference(target, base, layers, px) {
+  if (layers.precip && base.precip) {
+    target.save();
+    target.clip(base.land, "evenodd");
+    target.globalAlpha = 0.85;
+    target.fillStyle = PRECIP_CLASSES[0].color;
+    target.fill(base.land, "evenodd");
+    base.precip.bands.forEach(({ color, path }) => {
+      target.fillStyle = color;
+      target.fill(path, "evenodd");
+    });
+    target.restore();
+  }
+  if (layers.isohyets && base.precip) {
+    target.save();
+    target.clip(base.land, "evenodd");
+    target.strokeStyle = "#0d4a8f";
+    target.lineWidth = 1.1 * px;
+    target.lineJoin = "round";
+    target.stroke(base.precip.lines);
+    target.restore();
+  }
+  if (layers.belts) {
+    const belts = beltsFor(base);
+    target.save();
+    target.fillStyle = "rgba(46,120,210,.16)";
+    target.fill(belts.low);
+    target.fillStyle = "rgba(232,120,40,.16)";
+    target.fill(belts.high);
+    target.restore();
+  }
+}
+
+function paintReferenceLabels(target, base, f, ratio, layers) {
+  const toScreen = (x, y) => [x * f.s + f.tx, y * f.s + f.ty];
+  const onScreen = ([x, y]) => x > 0 && y > 0 && x < f.w && y < f.h;
+  target.save();
+  target.setTransform(ratio, 0, 0, ratio, 0, 0);
+  target.textAlign = "center";
+  target.textBaseline = "middle";
+  target.lineJoin = "round";
+  if (layers.belts) {
+    const belts = beltsFor(base);
+    target.strokeStyle = "#3d5a80";
+    target.fillStyle = "#3d5a80";
+    target.lineWidth = 1.8;
+    belts.winds.forEach(({ points }) => {
+      const screen = points.map(([x, y]) => toScreen(x, y));
+      if (!screen.every(onScreen)) return;
+      target.beginPath();
+      screen.forEach(([x, y], k) => (k ? target.lineTo(x, y) : target.moveTo(x, y)));
+      target.stroke();
+      drawArrowHead(target, screen[screen.length - 2], screen[screen.length - 1], 9);
+    });
+    target.font = "800 17px system-ui, sans-serif";
+    target.lineWidth = 4;
+    belts.marks.forEach(({ x, y, text, kind }) => {
+      const p = toScreen(x, y);
+      if (!onScreen(p)) return;
+      target.strokeStyle = "rgba(255,255,255,.9)";
+      target.fillStyle = kind === "low" ? "#1d5fae" : "#c2561a";
+      target.strokeText(text, p[0], p[1]);
+      target.fillText(text, p[0], p[1]);
+    });
+  }
+  if (layers.isohyets && base.precip) {
+    target.font = "700 10px system-ui, sans-serif";
+    target.lineWidth = 3;
+    target.lineJoin = "round";
+    base.precip.labels.forEach(({ x, y, text }) => {
+      const p = toScreen(x, y);
+      if (!onScreen(p)) return;
+      target.strokeStyle = "rgba(255,255,255,.95)";
+      target.fillStyle = "#0d4a8f";
+      target.strokeText(text, p[0], p[1]);
+      target.fillText(text, p[0], p[1]);
+    });
+  }
+  target.restore();
 }
 
 // ---------------------------------------------------------------- Малювання
@@ -204,6 +470,7 @@ function paintBase(target, base, f, ratio, layers) {
     });
     target.restore();
   }
+  paintReference(target, base, layers, px);
   if (layers.water) {
     target.fillStyle = "#dcedf6";
     target.fill(base.lakes, "evenodd");
@@ -243,6 +510,7 @@ function paintBase(target, base, f, ratio, layers) {
   target.strokeRect(0, 0, base.W, base.H);
   target.restore();
   if (layers.grid) paintGridLabels(target, base, f, ratio);
+  paintReferenceLabels(target, base, f, ratio, layers);
 }
 
 const gridLabel = (kind, value) => {
@@ -258,6 +526,7 @@ function paintGridLabels(target, base, f, ratio) {
   target.setTransform(ratio, 0, 0, ratio, 0, 0);
   target.font = "600 10px system-ui";
   target.lineWidth = 3;
+  target.lineJoin = "round";
   target.strokeStyle = "rgba(255,255,255,.85)";
   target.fillStyle = "#2c5a78";
   const pad = 4;
@@ -362,11 +631,11 @@ function paintObjects(target, objects, f, ratio, draft) {
   target.restore();
 }
 
-function paintAnswers(target, base, f, ratio) {
+function paintAnswers(target, base, f, ratio, set = "map") {
   target.save();
   target.setTransform(ratio, 0, 0, ratio, 0, 0);
   const fontScale = clamp(Math.sqrt(f.s * base.W / 700), 0.85, 1.5);
-  base.answers.forEach(({ name, x: mx, y: my, type }) => {
+  (set === "precip" ? base.precipAnswers : base.answers).forEach(({ name, x: mx, y: my, type }) => {
     const x = mx * f.s + f.tx;
     const y = my * f.s + f.ty;
     if (x < -40 || y < -20 || x > f.w + 40 || y > f.h + 20) return;
@@ -396,6 +665,7 @@ function paintAnswers(target, base, f, ratio) {
     target.textAlign = align;
     target.textBaseline = "middle";
     target.lineWidth = 3;
+    target.lineJoin = "round";
     target.strokeStyle = "rgba(255,255,255,.9)";
     target.fillStyle = water ? "#1a5f99" : type === "r" ? "#7a4a1d" : "#5a1612";
     target.strokeText(name, labelX, labelY);
@@ -415,9 +685,10 @@ export function stampIconUrl(symbol, color, size = 30) {
 }
 
 // Повне зображення карти (без масштабу) для збереження/здачі.
-export function renderMapImage(data, key, objects, { width = 2000, header = "", footer = "", layers = {}, answers = false, zones = null, legend = [], note = "" } = {}) {
+export function renderMapImage(data, key, objects, { width = 2000, header = "", footer = "", layers = {}, answers = false, answerSet = "map", zones = null, precip = null, legend = [], note = "" } = {}) {
   const base = buildBase(data, key);
   attachZones(base, zones);
+  attachPrecip(base, precip);
   const headerH = header ? Math.round(width * 0.045) : 0;
   const mapH = Math.round(width / (base.W / base.H));
   // Легенда природних зон — смуга під картою.
@@ -451,7 +722,7 @@ export function renderMapImage(data, key, objects, { width = 2000, header = "", 
   const shown = { grid: true, water: true, borders: true, ...layers };
   paintBase(mctx, base, f, 1, shown);
   paintObjects(mctx, objects, f, 1, null);
-  if (answers) paintAnswers(mctx, base, f, 1);
+  if (answers) paintAnswers(mctx, base, f, 1, answerSet);
   octx.drawImage(mapCanvas, 0, headerH);
   if (legendH) {
     const top = headerH + mapH + rowH * 0.3;
@@ -459,14 +730,25 @@ export function renderMapImage(data, key, objects, { width = 2000, header = "", 
     octx.font = `${font}px system-ui, sans-serif`;
     octx.textBaseline = "middle";
     octx.textAlign = "left";
-    legend.forEach(({ name, color }, i) => {
+    legend.forEach(({ name, color, line }, i) => {
       const x = 20 + (i % columns) * colW;
       const y = top + Math.floor(i / columns) * rowH + rowH / 2;
-      octx.fillStyle = color;
-      octx.fillRect(x, y - font * 0.6, font * 2, font * 1.2);
-      octx.strokeStyle = "#555";
-      octx.lineWidth = 1;
-      octx.strokeRect(x, y - font * 0.6, font * 2, font * 1.2);
+      if (line) {
+        octx.strokeStyle = color;
+        octx.fillStyle = color;
+        octx.lineWidth = Math.max(2, font * 0.15);
+        octx.beginPath();
+        octx.moveTo(x, y);
+        octx.lineTo(x + font * 1.6, y);
+        octx.stroke();
+        drawArrowHead(octx, [x, y], [x + font * 2, y], font * 0.6);
+      } else {
+        octx.fillStyle = color;
+        octx.fillRect(x, y - font * 0.6, font * 2, font * 1.2);
+        octx.strokeStyle = "#555";
+        octx.lineWidth = 1;
+        octx.strokeRect(x, y - font * 0.6, font * 2, font * 1.2);
+      }
       octx.fillStyle = "#24332a";
       octx.fillText(name, x + font * 2.6, y, colW - font * 3.2);
     });
@@ -500,7 +782,9 @@ export class OutlineEditor {
     this.stamp = "city";
     this.zone = null;
     this.zonesData = null;
-    this.layers = { grid: true, water: true, borders: true, answers: false, zones: false };
+    this.precipData = null;
+    this.answerSet = "map";
+    this.layers = { grid: true, water: true, borders: true, answers: false, zones: false, precip: false, isohyets: false, belts: false };
     this.css = { w: 0, h: 0, dpr: 1 };
     this.draft = null;
     this.baseDirty = true;
@@ -516,6 +800,7 @@ export class OutlineEditor {
     this.key = MAPS[key] ? key : "world";
     this.base = buildBase(this.data, this.key);
     attachZones(this.base, this.zonesData);
+    attachPrecip(this.base, this.precipData);
     this.objects = JSON.parse(JSON.stringify(objects || []));
     this.undoStack = [];
     this.redoStack = [];
@@ -542,6 +827,17 @@ export class OutlineEditor {
     this.zonesData = zonesData;
     attachZones(this.base, zonesData);
     this.schedule(true);
+  }
+
+  setPrecipData(precipData) {
+    this.precipData = precipData;
+    attachPrecip(this.base, precipData);
+    this.schedule(true);
+  }
+
+  setAnswerSet(set) {
+    this.answerSet = set;
+    this.schedule();
   }
 
   setLayers(layers) {
@@ -644,7 +940,7 @@ export class OutlineEditor {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.drawImage(this.baseCanvas, 0, 0);
     paintObjects(ctx, this.objects, f, dpr, this.draft);
-    if (this.layers.answers) paintAnswers(ctx, this.base, f, dpr);
+    if (this.layers.answers) paintAnswers(ctx, this.base, f, dpr, this.answerSet);
   }
 
   schedule(baseToo = false) {

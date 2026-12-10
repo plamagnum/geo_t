@@ -177,6 +177,9 @@ test("контурна карта: чернетка, здача з зображ�
   const zones = await admin.put(`/api/admin/mapworks/${mw.body.mapWork._id}`).send({ title: "Рельєф Африки", baseMap: "africa", grade: 8, palette: "zones", tasks: ["Зафарбуй природні зони"] });
   assert.equal(zones.status, 200, zones.text);
   assert.equal(zones.body.mapWork.palette, "zones");
+  const rain = await admin.post("/api/admin/mapworks").send({ title: "Опади", baseMap: "world", grade: 6, palette: "precip" });
+  assert.equal(rain.status, 201, rain.text);
+  assert.equal(rain.body.mapWork.palette, "precip");
   const dueAt = new Date(Date.now() - 1000).toISOString();
   const a = await admin.post("/api/admin/assignments").send({ kind: "map", mapWork: mw.body.mapWork._id, targets: grades(8), availableFrom: new Date(Date.now() - 5000).toISOString(), dueAt, allowLate: true });
   assert.equal(a.status, 201, a.text);

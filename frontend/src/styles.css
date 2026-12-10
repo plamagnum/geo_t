@@ -258,6 +258,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .zone-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: .85rem; }
 .zone-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .zone-legend-item i { display: inline-block; width: 22px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); }
+.zone-legend-item i.arrow { border: 0; height: auto; font-style: normal; font-weight: 700; line-height: 1; }
+.zone-legend-item i.arrow::before { content: "⟶"; font-size: 1.1rem; }
+.zone-legend-title { font-weight: 600; }
 .outline-stage { position: relative; display: flex; justify-content: center; overflow: hidden; border-radius: 8px; background: #dcedf6; }
 .outline-stage canvas { display: block; touch-action: none; cursor: crosshair; }
 .outline-stage canvas[data-tool="pan"] { cursor: grab; }

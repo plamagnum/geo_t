@@ -96,6 +96,89 @@ export const STAMPS = {
       ctx.lineTo(r * 0.8, -r * 0.7);
       ctx.stroke();
     }
+  },
+  // Погода (тема «Вода в атмосфері»): хмарність і атмосферні явища, як у щоденнику погоди.
+  clear: { name: "Ясно", group: "weather", draw: (ctx, r, color) => { circle(ctx, 0, 0, r * 0.62, "#fff", color, r * 0.16); } },
+  partly: {
+    name: "Мінлива хмарність",
+    group: "weather",
+    draw: (ctx, r, color) => {
+      circle(ctx, 0, 0, r * 0.62, "#fff", color, r * 0.16);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.62, -Math.PI / 2, Math.PI / 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+  },
+  overcast: { name: "Похмуро", group: "weather", draw: (ctx, r, color) => { circle(ctx, 0, 0, r * 0.62, color, color, r * 0.16); } },
+  rain: {
+    name: "Дощ",
+    group: "weather",
+    draw: (ctx, r, color) => {
+      [[-0.38, 0.3], [0.38, 0.3], [0, -0.35]].forEach(([dx, dy]) => circle(ctx, dx * r, dy * r, r * 0.22, color, "#fff", r * 0.06));
+    }
+  },
+  snow: {
+    name: "Сніг",
+    group: "weather",
+    draw: (ctx, r, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = r * 0.16;
+      ctx.lineCap = "round";
+      for (let k = 0; k < 3; k += 1) {
+        const angle = Math.PI / 2 + k * Math.PI / 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(angle) * r * 0.7, Math.sin(angle) * r * 0.7);
+        ctx.lineTo(-Math.cos(angle) * r * 0.7, -Math.sin(angle) * r * 0.7);
+        ctx.stroke();
+      }
+    }
+  },
+  hail: {
+    name: "Град",
+    group: "weather",
+    draw: (ctx, r, color) => {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.65);
+      ctx.lineTo(r * 0.65, r * 0.5);
+      ctx.lineTo(-r * 0.65, r * 0.5);
+      ctx.closePath();
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = r * 0.16;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    }
+  },
+  fog: {
+    name: "Туман",
+    group: "weather",
+    draw: (ctx, r, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = r * 0.16;
+      ctx.lineCap = "round";
+      [-0.45, 0, 0.45].forEach((dy) => {
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.7, dy * r);
+        ctx.lineTo(r * 0.7, dy * r);
+        ctx.stroke();
+      });
+    }
+  },
+  thunder: {
+    name: "Гроза",
+    group: "weather",
+    draw: (ctx, r, color) => {
+      ctx.beginPath();
+      [[0.15, -0.85], [-0.45, 0.1], [-0.02, 0.1], [-0.2, 0.85], [0.5, -0.2], [0.08, -0.2], [0.35, -0.85]].forEach(([x, y], k) => (k ? ctx.lineTo(x * r, y * r) : ctx.moveTo(x * r, y * r)));
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = r * 0.06;
+      ctx.stroke();
+    }
   }
 };
 export function circle(ctx, x, y, r, fill, stroke, width) {

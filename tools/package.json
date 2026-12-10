@@ -1,0 +1,10 @@
+{
+  "name": "geo-tools",
+  "private": true,
+  "type": "module",
+  "description": "Скрипти підготовки даних для контурних карт (не потрібні для роботи застосунку).",
+  "dependencies": {
+    "d3-contour": "^4.0.3",
+    "netcdfjs": "^4.0.0"
+  }
+}

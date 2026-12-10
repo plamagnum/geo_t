@@ -5,6 +5,8 @@ import { OutlineEditor, loadGeoData, renderMapImage, stampIconUrl } from "../out
 import { STAMPS, COLORS, SIZES } from "../outline/stamps.js";
 import { MAPS } from "../outline/maps.js";
 import { zonesFor, hasZones, loadZonesData, ZONES_SOURCE } from "../outline/zones.js";
+import { PRECIP_CLASSES, PRECIP_SOURCE, BELT_LEGEND, loadPrecipData } from "../outline/precip.js";
+import { paletteFor } from "../outline/themes.js";
 
 const props = defineProps({
   mapKey: { type: String, required: true },
@@ -12,10 +14,10 @@ const props = defineProps({
   readOnly: { type: Boolean, default: false },
   // Чи можна вмикати шар «відповіді» (підписи об'єктів) — для тренування й перевірки вчителем.
   allowAnswers: { type: Boolean, default: false },
-  // «zones» — замість звичайних кольорів області учень обирає природні зони; під картою з'являється легенда.
+  // «zones» / «precip» — до кольорів області додається рядок природних зон або класів опадів; під картою — легенда.
   palette: { type: String, default: "default" },
-  // Чи можна вмикати еталонний шар природних зон (перевірка, тренування, розбір).
-  allowZones: { type: Boolean, default: false },
+  // Чи можна вмикати еталонні шари: природні зони, опади, ізогієти, пояси тиску (перевірка, тренування, розбір).
+  allowReference: { type: Boolean, default: false },
   exportName: { type: String, default: "" }
 });
 const emit = defineEmits(["change"]);
@@ -28,12 +30,25 @@ const error = ref("");
 const loading = ref(true);
 const fullscreen = ref(false);
 const ui = reactive({ tool: props.readOnly ? "pan" : "pen", color: COLORS[0][0], zone: null, size: 4, stamp: "city", canUndo: false, canRedo: false, count: 0 });
-const layers = reactive({ grid: true, water: true, borders: true, answers: false, zones: false });
-const zoneList = computed(() => zonesFor(props.mapKey));
-const zonePalette = computed(() => props.palette === "zones" && hasZones(props.mapKey));
-const zonesToggle = computed(() => props.allowZones && hasZones(props.mapKey));
-const showZoneLegend = computed(() => zonePalette.value || (zonesToggle.value && layers.zones));
+const layers = reactive({ grid: true, water: true, borders: true, answers: false, zones: false, precip: false, isohyets: false, belts: false });
+const theme = computed(() => paletteFor(props.palette, props.mapKey));
+const themeItems = computed(() => theme.value?.items(props.mapKey) || []);
+const zonesToggle = computed(() => props.allowReference && hasZones(props.mapKey));
+// Легенди під картою: палітра роботи й увімкнені еталонні шари.
+const legends = computed(() => {
+  const list = [];
+  if (theme.value) list.push({ key: props.palette, title: theme.value.title, items: themeItems.value });
+  if (layers.zones && zonesToggle.value && props.palette !== "zones") list.push({ key: "zones", title: "Природні зони", items: zonesFor(props.mapKey) });
+  if ((layers.precip || layers.isohyets) && props.allowReference && props.palette !== "precip") list.push({ key: "precip", title: "Річна кількість опадів", items: PRECIP_CLASSES });
+  if (layers.belts && props.allowReference) list.push({ key: "belts", title: "Пояси тиску й вітри", items: BELT_LEGEND });
+  return list;
+});
+const notes = computed(() => [
+  layers.zones && zonesToggle.value ? ZONES_SOURCE : "",
+  (layers.precip || layers.isohyets) && props.allowReference ? PRECIP_SOURCE : ""
+].filter(Boolean));
 let zonesData = null;
+let precipData = null;
 const text = reactive({ open: false, value: "", left: 0, top: 0, commit: null });
 let editor = null;
 let data = null;
@@ -52,7 +67,12 @@ const HINTS = {
   text: "Торкнися карти й введи підпис.",
   eraser: "Проведи по об’єкту, щоб стерти його."
 };
-const stampIcons = computed(() => Object.keys(STAMPS).map((key) => ({ key, name: STAMPS[key].name, url: loading.value ? "" : stampIconUrl(key, ui.color) })));
+const stampIcons = computed(() => Object.keys(STAMPS).map((key, i, keys) => ({
+  key,
+  name: STAMPS[key].name,
+  url: loading.value ? "" : stampIconUrl(key, ui.color),
+  newGroup: i > 0 && STAMPS[key].group !== STAMPS[keys[i - 1]].group
+})));
 
 function onChange(state) {
   ui.canUndo = state.canUndo;
@@ -88,6 +108,7 @@ onMounted(async () => {
       fullscreen: () => fullscreen.value
     });
     editor.setLayers(layers);
+    editor.setAnswerSet(props.palette === "precip" ? "precip" : "map");
     editor.setTool(ui.tool);
     loading.value = false;
     ui.stamp = "city";
@@ -118,6 +139,17 @@ watch(() => layers.zones, async (on) => {
     layers.zones = false;
   }
 });
+watch(() => layers.precip || layers.isohyets, async (on) => {
+  if (!on || precipData) return;
+  try {
+    precipData = await loadPrecipData();
+    editor?.setPrecipData(precipData);
+  } catch (e) {
+    error.value = e.message;
+    layers.precip = layers.isohyets = false;
+  }
+});
+watch(() => props.palette, (palette) => editor?.setAnswerSet(palette === "precip" ? "precip" : "map"));
 
 function pickColor(value) {
   ui.color = value;
@@ -165,9 +197,9 @@ function onKey(event) {
 document.addEventListener("keydown", onKey);
 
 function imageCanvas({ header = "", footer = "", width = 2000, answers = false } = {}) {
-  const legend = showZoneLegend.value ? zoneList.value : [];
-  const note = layers.zones && zonesData ? ZONES_SOURCE : "";
-  return renderMapImage(data, props.mapKey, editor.getObjects(), { header, footer, width, answers, layers, zones: zonesData, legend, note });
+  const legend = legends.value.flatMap((l) => l.items);
+  const answerSet = props.palette === "precip" ? "precip" : "map";
+  return renderMapImage(data, props.mapKey, editor.getObjects(), { header, footer, width, answers, answerSet, layers, zones: zonesData, precip: precipData, legend, note: notes.value.join(" · ") });
 }
 
 function download() {
@@ -216,13 +248,16 @@ defineExpose({
         <span class="sep" />
         <button v-for="[value, label] in SIZES" :key="value" type="button" class="choice choice-size" :title="label" :aria-label="label" :aria-pressed="ui.size === value" @click="ui.size = value"><span :style="{ width: `${value + 2}px`, height: `${value + 2}px` }" /></button>
       </div>
-      <div v-if="zonePalette" class="choices zone-choices" aria-label="Природні зони">
-        <span class="small muted">Зони:</span>
-        <button v-for="z in zoneList" :key="z.key" type="button" class="choice choice-zone" :title="z.name" :aria-label="z.name" :aria-pressed="ui.zone === z.key" @click="pickZone(z)"><span :style="{ background: z.color }" /></button>
-        <span v-if="ui.zone" class="small zone-current">{{ zoneList.find((z) => z.key === ui.zone)?.name }}</span>
+      <div v-if="theme" class="choices zone-choices" :aria-label="theme.title">
+        <span class="small muted">{{ theme.short }}:</span>
+        <button v-for="z in themeItems" :key="z.key" type="button" class="choice choice-zone" :title="z.name" :aria-label="z.name" :aria-pressed="ui.zone === z.key" @click="pickZone(z)"><span :style="{ background: z.color }" /></button>
+        <span v-if="ui.zone" class="small zone-current">{{ themeItems.find((z) => z.key === ui.zone)?.name }}</span>
       </div>
       <div v-if="ui.tool === 'stamp'" class="choices" aria-label="Умовні знаки">
-        <button v-for="s in stampIcons" :key="s.key" type="button" class="choice choice-stamp" :title="s.name" :aria-label="s.name" :aria-pressed="ui.stamp === s.key" @click="ui.stamp = s.key"><img :src="s.url" alt=""></button>
+        <template v-for="s in stampIcons" :key="s.key">
+          <span v-if="s.newGroup" class="sep" />
+          <button type="button" class="choice choice-stamp" :title="s.name" :aria-label="s.name" :aria-pressed="ui.stamp === s.key" @click="ui.stamp = s.key"><img :src="s.url" alt=""></button>
+        </template>
       </div>
     </template>
 
@@ -247,11 +282,17 @@ defineExpose({
       <label class="check"><input v-model="layers.borders" type="checkbox"> Кордони</label>
       <label v-if="allowAnswers" class="check"><input v-model="layers.answers" type="checkbox"> Показати відповіді</label>
       <label v-if="zonesToggle" class="check"><input v-model="layers.zones" type="checkbox"> Природні зони (еталон)</label>
+      <template v-if="allowReference">
+        <label class="check"><input v-model="layers.precip" type="checkbox"> Опади (еталон)</label>
+        <label class="check"><input v-model="layers.isohyets" type="checkbox"> Ізогієти</label>
+        <label class="check"><input v-model="layers.belts" type="checkbox"> Пояси тиску й вітри</label>
+      </template>
     </div>
-    <div v-if="showZoneLegend" class="zone-legend" aria-label="Легенда природних зон">
-      <span v-for="z in zoneList" :key="z.key" class="zone-legend-item"><i :style="{ background: z.color }" />{{ z.name }}</span>
+    <div v-for="l in legends" :key="l.key" class="zone-legend" :aria-label="`Легенда: ${l.title}`">
+      <b class="zone-legend-title">{{ l.title }}:</b>
+      <span v-for="z in l.items" :key="z.key" class="zone-legend-item"><i :class="{ arrow: z.line }" :style="{ background: z.line ? 'none' : z.color, color: z.color }" />{{ z.name }}</span>
     </div>
-    <p v-if="layers.zones" class="muted small mb0">{{ ZONES_SOURCE }}</p>
+    <p v-for="n in notes" :key="n" class="muted small mb0">{{ n }}</p>
     <p v-if="!readOnly" class="hint-line">{{ HINTS[ui.tool] }}</p>
   </div>
 </template>
