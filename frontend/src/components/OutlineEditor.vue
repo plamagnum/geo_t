@@ -31,7 +31,11 @@ const error = ref("");
 const loading = ref(true);
 const fullscreen = ref(false);
 const ui = reactive({ tool: props.readOnly ? "pan" : "pen", color: COLORS[0][0], zone: null, size: 4, stamp: "city", canUndo: false, canRedo: false, count: 0 });
-const layers = reactive({ grid: true, water: true, borders: true, oblasts: true, answers: false, zones: false, precip: false, isohyets: false, belts: false, relief: false, tectonics: false, minerals: false, economy: false });
+// Розмір написів на карті: запам'ятовується на пристрої; на вузьких екранах за замовчуванням дрібніший.
+const TEXT_SIZES = [[1.25, "великі"], [1, "звичайні"], [0.8, "дрібні"], [0.65, "дуже дрібні"]];
+const savedText = Number(localStorage.getItem("kontur:text"));
+const initialText = TEXT_SIZES.some(([v]) => v === savedText) ? savedText : (window.innerWidth < 640 ? 0.8 : 1);
+const layers = reactive({ text: initialText, grid: true, water: true, borders: true, oblasts: true, answers: false, zones: false, precip: false, isohyets: false, belts: false, relief: false, tectonics: false, minerals: false, economy: false });
 const ukraineMap = computed(() => isUkraine(props.mapKey));
 const ukraineRef = computed(() => props.allowReference && ukraineMap.value);
 const theme = computed(() => paletteFor(props.palette, props.mapKey));
@@ -143,6 +147,7 @@ watch(() => props.readOnly, (value) => {
   editor?.setTool(ui.tool);
 });
 watch(layers, () => editor?.setLayers(layers));
+watch(() => layers.text, (v) => localStorage.setItem("kontur:text", String(v)));
 watch(() => layers.zones, async (on) => {
   if (!on || zonesData) return;
   try {
@@ -302,6 +307,9 @@ defineExpose({
     </div>
 
     <div class="row small" style="margin-top: 6px">
+      <label class="check text-size" title="Розмір написів на карті (сітка, відповіді, назви). На зображення для здачі не впливає.">Написи:
+        <select v-model.number="layers.text" aria-label="Розмір написів на карті"><option v-for="[v, name] in TEXT_SIZES" :key="v" :value="v">{{ name }}</option></select>
+      </label>
       <label class="check"><input v-model="layers.grid" type="checkbox"> Градусна сітка</label>
       <label class="check"><input v-model="layers.water" type="checkbox"> Річки й озера</label>
       <label class="check"><input v-model="layers.borders" type="checkbox"> Кордони</label>
@@ -328,3 +336,8 @@ defineExpose({
     <p v-if="!readOnly" class="hint-line">{{ HINTS[ui.tool] }}</p>
   </div>
 </template>
+
+<style scoped>
+.text-size { gap: 6px; }
+.text-size select { padding: 2px 6px; min-height: 0; width: auto; font-size: inherit; }
+</style>

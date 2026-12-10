@@ -464,7 +464,11 @@ function paintReference(target, base, layers, px) {
   }
 }
 
+// Множник розміру написів (налаштування «Написи»: на смартфоні дрібніші, щоб не закривали карту).
+const textScale = (layers) => clamp(Number(layers.text) || 1, 0.5, 1.5);
+
 function paintReferenceLabels(target, base, f, ratio, layers) {
+  const ts = textScale(layers);
   const toScreen = (x, y) => [x * f.s + f.tx, y * f.s + f.ty];
   const onScreen = ([x, y]) => x > 0 && y > 0 && x < f.w && y < f.h;
   target.save();
@@ -483,10 +487,10 @@ function paintReferenceLabels(target, base, f, ratio, layers) {
       target.beginPath();
       screen.forEach(([x, y], k) => (k ? target.lineTo(x, y) : target.moveTo(x, y)));
       target.stroke();
-      drawArrowHead(target, screen[screen.length - 2], screen[screen.length - 1], 9);
+      drawArrowHead(target, screen[screen.length - 2], screen[screen.length - 1], 9 * ts);
     });
-    target.font = "800 17px system-ui, sans-serif";
-    target.lineWidth = 4;
+    target.font = `800 ${Math.round(17 * ts)}px system-ui, sans-serif`;
+    target.lineWidth = 4 * ts;
     belts.marks.forEach(({ x, y, text, kind }) => {
       const p = toScreen(x, y);
       if (!onScreen(p)) return;
@@ -499,8 +503,8 @@ function paintReferenceLabels(target, base, f, ratio, layers) {
   const ua = base.ukraine;
   if (ua) paintUkraineLabels(target, ua, toScreen, onScreen, f, base, layers);
   if (layers.isohyets && base.precip) {
-    target.font = "700 10px system-ui, sans-serif";
-    target.lineWidth = 3;
+    target.font = `700 ${Math.round(10 * ts)}px system-ui, sans-serif`;
+    target.lineWidth = 3 * ts;
     target.lineJoin = "round";
     base.precip.labels.forEach(({ x, y, text }) => {
       const p = toScreen(x, y);
@@ -516,7 +520,7 @@ function paintReferenceLabels(target, base, f, ratio, layers) {
 
 // Підписи областей і тектонічних структур, знаки корисних копалин і господарства (екранні координати).
 function paintUkraineLabels(target, ua, toScreen, onScreen, f, base, layers) {
-  const k = clamp(Math.sqrt(f.s * base.W / 900), 0.85, 1.6);
+  const k = clamp(Math.sqrt(f.s * base.W / 900), 0.85, 1.6) * textScale(layers);
   const halo = (text, x, y) => {
     target.strokeText(text, x, y);
     target.fillText(text, x, y);
@@ -672,7 +676,7 @@ function paintBase(target, base, f, ratio, layers) {
   target.lineWidth = 2 * px;
   target.strokeRect(0, 0, base.W, base.H);
   target.restore();
-  if (layers.grid) paintGridLabels(target, base, f, ratio);
+  if (layers.grid) paintGridLabels(target, base, f, ratio, textScale(layers));
   paintReferenceLabels(target, base, f, ratio, layers);
 }
 
@@ -684,11 +688,11 @@ const gridLabel = (kind, value) => {
   return `${abs}° ${value > 0 ? "сх" : "зх"}`;
 };
 
-function paintGridLabels(target, base, f, ratio) {
+function paintGridLabels(target, base, f, ratio, ts = 1) {
   target.save();
   target.setTransform(ratio, 0, 0, ratio, 0, 0);
-  target.font = "600 10px system-ui";
-  target.lineWidth = 3;
+  target.font = `600 ${Math.round(10 * ts)}px system-ui`;
+  target.lineWidth = 3 * ts;
   target.lineJoin = "round";
   target.strokeStyle = "rgba(255,255,255,.85)";
   target.fillStyle = "#2c5a78";
@@ -717,7 +721,7 @@ function paintGridLabels(target, base, f, ratio) {
       x = Math.max(x, 4) + 2;
       y -= 3;
     }
-    if (used.some(([ux, uy]) => Math.abs(ux - x) < width && Math.abs(uy - y) < 11)) return;
+    if (used.some(([ux, uy]) => Math.abs(ux - x) < width && Math.abs(uy - y) < 11 * ts)) return;
     used.push([x, y]);
     target.strokeText(text, x, y);
     target.fillText(text, x, y);
@@ -912,10 +916,10 @@ function paintObjects(target, objects, f, ratio, draft) {
   target.restore();
 }
 
-function paintAnswers(target, base, f, ratio, set = "map") {
+function paintAnswers(target, base, f, ratio, set = "map", ts = 1) {
   target.save();
   target.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const fontScale = clamp(Math.sqrt(f.s * base.W / 700), 0.85, 1.5);
+  const fontScale = clamp(Math.sqrt(f.s * base.W / 700), 0.85, 1.5) * ts;
   (set === "precip" ? base.precipAnswers : base.answers).forEach(({ name, x: mx, y: my, type }) => {
     const x = mx * f.s + f.tx;
     const y = my * f.s + f.ty;
@@ -945,7 +949,7 @@ function paintAnswers(target, base, f, ratio, set = "map") {
     target.font = `${water || type === "r" ? "italic " : ""}600 ${type === "w" ? size * 1.05 : size}px system-ui, sans-serif`;
     target.textAlign = align;
     target.textBaseline = "middle";
-    target.lineWidth = 3;
+    target.lineWidth = 3 * Math.min(1, ts);
     target.lineJoin = "round";
     target.strokeStyle = "rgba(255,255,255,.9)";
     target.fillStyle = water ? "#1a5f99" : type === "r" ? "#7a4a1d" : "#5a1612";
@@ -1001,7 +1005,8 @@ export function renderMapImage(data, key, objects, { width = 2000, header = "", 
   mapCanvas.width = width;
   mapCanvas.height = mapH;
   const mctx = mapCanvas.getContext("2d");
-  const shown = { grid: true, water: true, borders: true, ...layers };
+  // Зображення для друку й здачі — завжди зі звичайними написами.
+  const shown = { grid: true, water: true, borders: true, ...layers, text: 1 };
   paintBase(mctx, base, f, 1, shown);
   paintObjects(mctx, objects, f, 1, null);
   if (answers) paintAnswers(mctx, base, f, 1, answerSet);
@@ -1230,7 +1235,7 @@ export class OutlineEditor {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.drawImage(this.baseCanvas, 0, 0);
     paintObjects(ctx, this.objects, f, dpr, this.draft);
-    if (this.layers.answers) paintAnswers(ctx, this.base, f, dpr, this.answerSet);
+    if (this.layers.answers) paintAnswers(ctx, this.base, f, dpr, this.answerSet, textScale(this.layers));
   }
 
   schedule(baseToo = false) {
