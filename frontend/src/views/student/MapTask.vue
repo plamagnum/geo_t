@@ -79,7 +79,10 @@ async function submit() {
   clearTimeout(timer);
   pending = null;
   try {
-    const image = editor.value.imageDataUrl({ header: `${info.value.mapWork.title}`, footer: `${auth.user.name}, ${auth.user.grade}${auth.user.classLetter ? `-${auth.user.classLetter}` : ""} клас` });
+    const caption = { header: `${info.value.mapWork.title}`, footer: `${auth.user.name}, ${auth.user.grade}${auth.user.classLetter ? `-${auth.user.classLetter}` : ""} клас` };
+    let image = editor.value.imageDataUrl(caption);
+    // Дуже насичена карта (багато мазків пензлика й балончика) дає важкий PNG — тоді знімок менший.
+    if (image.length > 6_000_000) image = editor.value.imageDataUrl({ ...caption, width: 1200 });
     const res = await api.post(`/api/student/assignments/${route.params.id}/map/submit`, { objects, image });
     info.value = res;
     localStorage.removeItem(backupKey.value);

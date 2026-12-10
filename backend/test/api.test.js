@@ -196,8 +196,16 @@ test("контурна карта: чернетка, здача з зображ�
   assert.equal(view.body.submission, null);
   const objects = [{ type: "stamp", symbol: "peak", x: 500, y: 400, r: 10, color: "#111" }];
   assert.equal((await student.put(`/api/student/assignments/${id}/map`).send({ objects })).status, 200);
-  const submitted = await student.post(`/api/student/assignments/${id}/map/submit`).send({ objects, image: PNG_1PX });
+  // Насичена карта: знімок ≈2,5 МБ і довгі мазки пензлика — більше за загальний ліміт 1 МБ.
+  const strokes = Array.from({ length: 40 }, (_, k) => ({ type: "brush", color: "#2b9348", w: 18, seed: k + 1, points: Array.from({ length: 1500 }, (__, i) => [i * 0.6123, k * 10.4567]) }));
+  assert.ok(JSON.stringify(strokes).length > 1_100_000);
+  assert.equal((await student.put(`/api/student/assignments/${id}/map`).send({ objects: strokes })).status, 200);
+  const bigPng = `data:image/png;base64,${Buffer.concat([Buffer.from(PNG_1PX.split(",")[1], "base64"), Buffer.alloc(1_900_000, 7)]).toString("base64")}`;
+  const submitted = await student.post(`/api/student/assignments/${id}/map/submit`).send({ objects, image: bigPng });
   assert.equal(submitted.status, 200, submitted.text);
+  // Звичайні маршрути й далі обмежено 1 МБ.
+  const huge = await admin.post("/api/admin/mapworks").send({ title: "x".repeat(1_200_000), baseMap: "world" });
+  assert.equal(huge.status, 413);
   assert.equal(submitted.body.submission.status, "submitted");
   assert.equal(submitted.body.submission.late, true);
   assert.match(submitted.body.submission.image, /^\/uploads\/maps\/.+\.png$/);

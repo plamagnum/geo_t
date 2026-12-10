@@ -15,7 +15,15 @@ export function createApp() {
   app.set("trust proxy", 1);
   app.use(helmet());
   app.use(cookieParser());
-  app.use(express.json({ limit: "1mb" }));
+  // Звичайні запити — до 1 МБ. Маршрути з більшими тілами (знімок контурної карти, імпорт, парсер)
+  // мають власний express.json з вищим лімітом: загальний обробник їх пропускає, інакше відхилив би першим.
+  const smallJson = express.json({ limit: "1mb" });
+  const BIG_BODY = [
+    /^\/api\/student\/assignments\/[^/]+\/map(\/submit)?$/,
+    /^\/api\/admin\/questions\/import$/,
+    /^\/api\/admin\/parser\/jobs(\/[^/]+\/import)?$/
+  ];
+  app.use((req, res, next) => (BIG_BODY.some((re) => re.test(req.path)) ? next() : smallJson(req, res, next)));
 
   app.get("/api/health", (req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1 }));
 
