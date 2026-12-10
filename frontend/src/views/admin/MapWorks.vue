@@ -86,7 +86,7 @@ async function remove(m) {
       </div>
       <label class="field"><span>Палітра області</span>
         <select v-model="editing.palette"><option v-for="[key, title] in PALETTE_OPTIONS" :key="key" :value="key" :disabled="!paletteAvailable(key, editing.baseMap)">{{ title }}</option></select>
-        <small class="muted">Тематична палітра додає рядок кольорів (природні зони чи класи опадів) і легенду під картою. Еталонні шари вчитель бачить під час перевірки, учень — після зарахування.</small>
+        <small class="muted">Тематична палітра додає рядок кольорів (природні зони, класи опадів; для України — висоти, тектоніка, господарство) і легенду під картою. Кнопка «Підставити типові завдання» бере шаблони обраної палітри. Еталонні шари вчитель бачить під час перевірки, учень — після зарахування.</small>
       </label>
       <label class="field"><span>Інструкція</span><textarea v-model="editing.instructions" rows="2" maxlength="3000" placeholder="Наприклад: користуйся атласом, підписуй об’єкти синім кольором…" /></label>
       <label class="field"><span>Завдання (кожне з нового рядка)</span><textarea v-model="editing.tasksText" rows="6" /></label>

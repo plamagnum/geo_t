@@ -180,6 +180,11 @@ test("контурна карта: чернетка, здача з зображ�
   const rain = await admin.post("/api/admin/mapworks").send({ title: "Опади", baseMap: "world", grade: 6, palette: "precip" });
   assert.equal(rain.status, 201, rain.text);
   assert.equal(rain.body.mapWork.palette, "precip");
+  for (const palette of ["relief", "tectonics", "economy"]) {
+    const ua = await admin.post("/api/admin/mapworks").send({ title: `Україна: ${palette}`, baseMap: "ukraine", grade: 8, palette });
+    assert.equal(ua.status, 201, ua.text);
+    assert.equal(ua.body.mapWork.palette, palette);
+  }
   const dueAt = new Date(Date.now() - 1000).toISOString();
   const a = await admin.post("/api/admin/assignments").send({ kind: "map", mapWork: mw.body.mapWork._id, targets: grades(8), availableFrom: new Date(Date.now() - 5000).toISOString(), dueAt, allowLate: true });
   assert.equal(a.status, 201, a.text);

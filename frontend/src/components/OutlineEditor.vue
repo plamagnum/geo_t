@@ -7,6 +7,7 @@ import { MAPS } from "../outline/maps.js";
 import { zonesFor, hasZones, loadZonesData, ZONES_SOURCE } from "../outline/zones.js";
 import { PRECIP_CLASSES, PRECIP_SOURCE, BELT_LEGEND, loadPrecipData } from "../outline/precip.js";
 import { paletteFor } from "../outline/themes.js";
+import { RELIEF_CLASSES, TECTONICS, UKRAINE_SOURCE, isUkraine, loadUkraineData } from "../outline/ukraine.js";
 
 const props = defineProps({
   mapKey: { type: String, required: true },
@@ -30,7 +31,9 @@ const error = ref("");
 const loading = ref(true);
 const fullscreen = ref(false);
 const ui = reactive({ tool: props.readOnly ? "pan" : "pen", color: COLORS[0][0], zone: null, size: 4, stamp: "city", canUndo: false, canRedo: false, count: 0 });
-const layers = reactive({ grid: true, water: true, borders: true, answers: false, zones: false, precip: false, isohyets: false, belts: false });
+const layers = reactive({ grid: true, water: true, borders: true, oblasts: true, answers: false, zones: false, precip: false, isohyets: false, belts: false, relief: false, tectonics: false, minerals: false, economy: false });
+const ukraineMap = computed(() => isUkraine(props.mapKey));
+const ukraineRef = computed(() => props.allowReference && ukraineMap.value);
 const theme = computed(() => paletteFor(props.palette, props.mapKey));
 const themeItems = computed(() => theme.value?.items(props.mapKey) || []);
 const zonesToggle = computed(() => props.allowReference && hasZones(props.mapKey));
@@ -41,14 +44,20 @@ const legends = computed(() => {
   if (layers.zones && zonesToggle.value && props.palette !== "zones") list.push({ key: "zones", title: "Природні зони", items: zonesFor(props.mapKey) });
   if ((layers.precip || layers.isohyets) && props.allowReference && props.palette !== "precip") list.push({ key: "precip", title: "Річна кількість опадів", items: PRECIP_CLASSES });
   if (layers.belts && props.allowReference) list.push({ key: "belts", title: "Пояси тиску й вітри", items: BELT_LEGEND });
+  if (layers.relief && ukraineRef.value && props.palette !== "relief") list.push({ key: "relief", title: "Висотні ступені", items: RELIEF_CLASSES });
+  if (layers.tectonics && ukraineRef.value && props.palette !== "tectonics") list.push({ key: "tectonics", title: "Тектонічні структури", items: TECTONICS });
   return list;
 });
 const notes = computed(() => [
   layers.zones && zonesToggle.value ? ZONES_SOURCE : "",
-  (layers.precip || layers.isohyets) && props.allowReference ? PRECIP_SOURCE : ""
-].filter(Boolean));
+  (layers.precip || layers.isohyets) && props.allowReference ? PRECIP_SOURCE : "",
+  (layers.relief && ukraineRef.value) || props.palette === "relief" ? UKRAINE_SOURCE.relief : "",
+  (layers.tectonics && ukraineRef.value) || props.palette === "tectonics" ? UKRAINE_SOURCE.tectonics : "",
+  layers.oblasts && ukraineMap.value ? UKRAINE_SOURCE.oblasts : ""
+].filter((n, i, all) => n && all.indexOf(n) === i));
 let zonesData = null;
 let precipData = null;
+let ukraineData = null;
 const text = reactive({ open: false, value: "", left: 0, top: 0, commit: null });
 let editor = null;
 let data = null;
@@ -69,7 +78,9 @@ const HINTS = {
   text: "Торкнися карти й введи підпис.",
   eraser: "Проведи по об’єкту, щоб стерти його."
 };
-const stampIcons = computed(() => Object.keys(STAMPS).map((key, i, keys) => ({
+// Знаки господарства — лише на карті України.
+const stampKeys = computed(() => Object.keys(STAMPS).filter((key) => STAMPS[key].group !== "economy" || ukraineMap.value));
+const stampIcons = computed(() => stampKeys.value.map((key, i, keys) => ({
   key,
   name: STAMPS[key].name,
   url: loading.value ? "" : stampIconUrl(key, ui.color),
@@ -113,6 +124,7 @@ onMounted(async () => {
     editor.setAnswerSet(props.palette === "precip" ? "precip" : "map");
     editor.setTool(ui.tool);
     loading.value = false;
+    if (ukraineMap.value) ensureUkraine();
     ui.stamp = "city";
   } catch (e) {
     error.value = e.message;
@@ -151,6 +163,17 @@ watch(() => layers.precip || layers.isohyets, async (on) => {
     layers.precip = layers.isohyets = false;
   }
 });
+// Шари карти України (області, висоти, тектоніка, знаки) — один файл, вантажиться за потреби.
+async function ensureUkraine() {
+  if (ukraineData || !ukraineMap.value) return;
+  try {
+    ukraineData = await loadUkraineData();
+    editor?.setUkraineData(ukraineData);
+  } catch (e) {
+    error.value = e.message;
+  }
+}
+watch(() => props.mapKey, () => ensureUkraine());
 watch(() => props.palette, (palette) => editor?.setAnswerSet(palette === "precip" ? "precip" : "map"));
 
 function pickColor(value) {
@@ -201,7 +224,7 @@ document.addEventListener("keydown", onKey);
 function imageCanvas({ header = "", footer = "", width = 2000, answers = false } = {}) {
   const legend = legends.value.flatMap((l) => l.items);
   const answerSet = props.palette === "precip" ? "precip" : "map";
-  return renderMapImage(data, props.mapKey, editor.getObjects(), { header, footer, width, answers, answerSet, layers, zones: zonesData, precip: precipData, legend, note: notes.value.join(" · ") });
+  return renderMapImage(data, props.mapKey, editor.getObjects(), { header, footer, width, answers, answerSet, layers, zones: zonesData, precip: precipData, ukraine: ukraineData, legend, note: notes.value.join(" · ") });
 }
 
 function download() {
@@ -282,12 +305,19 @@ defineExpose({
       <label class="check"><input v-model="layers.grid" type="checkbox"> Градусна сітка</label>
       <label class="check"><input v-model="layers.water" type="checkbox"> Річки й озера</label>
       <label class="check"><input v-model="layers.borders" type="checkbox"> Кордони</label>
+      <label v-if="ukraineMap" class="check"><input v-model="layers.oblasts" type="checkbox"> Області</label>
       <label v-if="allowAnswers" class="check"><input v-model="layers.answers" type="checkbox"> Показати відповіді</label>
       <label v-if="zonesToggle" class="check"><input v-model="layers.zones" type="checkbox"> Природні зони (еталон)</label>
       <template v-if="allowReference">
         <label class="check"><input v-model="layers.precip" type="checkbox"> Опади (еталон)</label>
         <label class="check"><input v-model="layers.isohyets" type="checkbox"> Ізогієти</label>
         <label class="check"><input v-model="layers.belts" type="checkbox"> Пояси тиску й вітри</label>
+      </template>
+      <template v-if="ukraineRef">
+        <label class="check"><input v-model="layers.relief" type="checkbox"> Рельєф (висоти)</label>
+        <label class="check"><input v-model="layers.tectonics" type="checkbox"> Тектонічні структури</label>
+        <label class="check"><input v-model="layers.minerals" type="checkbox"> Корисні копалини</label>
+        <label class="check"><input v-model="layers.economy" type="checkbox"> Господарство</label>
       </template>
     </div>
     <div v-for="l in legends" :key="l.key" class="zone-legend" :aria-label="`Легенда: ${l.title}`">

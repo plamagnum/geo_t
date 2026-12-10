@@ -4,6 +4,7 @@ import { MAPS } from "./maps.js";
 import { STAMPS, COLORS, circle } from "./stamps.js";
 import { ZONES, MAP_ZONES } from "./zones.js";
 import { PRECIP_CLASSES, PRESSURE_BELTS, WINDS, PRECIP_POINTS } from "./precip.js";
+import { RELIEF_CLASSES, TECTONICS, TECTONIC_LABELS, MINERALS, ECONOMY } from "./ukraine.js";
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const W = 1000;
@@ -160,7 +161,7 @@ export function buildBase(data, key) {
   const answers = place(map.answers);
   // Підписи для перевірки роботи «Опади»: лише ті, що потрапляють у рамку карти.
   const precipAnswers = place(PRECIP_POINTS.filter((p) => !p[4] || p[4].includes(key))).filter(({ x, y }) => x > 0 && x < W && y > 0 && y < H);
-  const base = { key, title: map.title, detail: map.detail, grid: map.grid, W, H, project, visible, artificial, precipAnswers, land, coast, lakes, lakeShore, rivers, borders, graticule, gridLines, equator, special, answers, zonePaths: null };
+  const base = { key, title: map.title, detail: map.detail, grid: map.grid, W, H, project, visible, artificial, precipAnswers, land, coast, lakes, lakeShore, rivers, borders, graticule, gridLines, equator, special, answers, zonePaths: null, ukraine: null };
   bases.set(key, base);
   return base;
 }
@@ -319,6 +320,43 @@ export function attachPrecip(base, precipData) {
   return base.precip;
 }
 
+// Карта України: висотні ступені, тектонічні структури, межі й підписи областей, точкові об'єкти.
+export function attachUkraine(base, ukraineData) {
+  if (!ukraineData || base.ukraine || base.key !== "ukraine") return base.ukraine;
+  const polygons = (text) => {
+    const path = new Path2D();
+    decode(text, ukraineData.scale).forEach((ring) => {
+      ring.forEach(([lon, lat], k) => {
+        const [x, y] = base.project(lon, lat);
+        if (k) path.lineTo(x, y);
+        else path.moveTo(x, y);
+      });
+      path.closePath();
+    });
+    return path;
+  };
+  const place = (list) => list.map(([name, lon, lat, symbol]) => {
+    const [x, y] = base.project(lon, lat);
+    return { name, x, y, symbol };
+  });
+  const oblastLines = new Path2D();
+  decode(ukraineData.oblasts.lines, ukraineData.scale).forEach((line) => line.forEach(([lon, lat], k) => {
+    const [x, y] = base.project(lon, lat);
+    if (k) oblastLines.lineTo(x, y);
+    else oblastLines.moveTo(x, y);
+  }));
+  base.ukraine = {
+    relief: RELIEF_CLASSES.slice(1).map((c) => ({ color: c.color, path: polygons(ukraineData.relief[c.min]) })),
+    tectonics: TECTONICS.map((t) => ({ color: t.color, path: polygons(ukraineData.tectonics[t.key] || "") })),
+    tectonicLabels: place(TECTONIC_LABELS),
+    oblastLines,
+    oblastLabels: place(ukraineData.oblasts.labels),
+    minerals: place(MINERALS),
+    economy: place(ECONOMY)
+  };
+  return base.ukraine;
+}
+
 // Схема поясів атмосферного тиску й постійних вітрів (без зовнішніх даних).
 function beltsFor(base) {
   if (base.belts) return base.belts;
@@ -364,6 +402,36 @@ function beltsFor(base) {
 }
 
 function paintReference(target, base, layers, px) {
+  const ua = base.ukraine;
+  if (ua && (layers.relief || layers.tectonics)) {
+    target.save();
+    target.clip(base.land, "evenodd");
+    target.globalAlpha = 0.9;
+    if (layers.relief) {
+      target.fillStyle = RELIEF_CLASSES[0].color;
+      target.fill(base.land, "evenodd");
+      ua.relief.forEach(({ color, path }) => {
+        target.fillStyle = color;
+        target.fill(path, "evenodd");
+      });
+    }
+    if (layers.tectonics) {
+      // Обведення тим самим кольором закриває волосяні щілини між сусідніми структурами.
+      target.lineWidth = 1.2 * px;
+      target.lineJoin = "round";
+      ua.tectonics.forEach(({ color, path }) => {
+        target.fillStyle = color;
+        target.strokeStyle = color;
+        target.fill(path, "evenodd");
+        target.stroke(path);
+      });
+      target.globalAlpha = 1;
+      target.strokeStyle = "rgba(70,50,40,.55)";
+      target.lineWidth = 0.6 * px;
+      ua.tectonics.forEach(({ path }) => target.stroke(path));
+    }
+    target.restore();
+  }
   if (layers.precip && base.precip) {
     target.save();
     target.clip(base.land, "evenodd");
@@ -428,6 +496,8 @@ function paintReferenceLabels(target, base, f, ratio, layers) {
       target.fillText(text, p[0], p[1]);
     });
   }
+  const ua = base.ukraine;
+  if (ua) paintUkraineLabels(target, ua, toScreen, onScreen, f, base, layers);
   if (layers.isohyets && base.precip) {
     target.font = "700 10px system-ui, sans-serif";
     target.lineWidth = 3;
@@ -442,6 +512,91 @@ function paintReferenceLabels(target, base, f, ratio, layers) {
     });
   }
   target.restore();
+}
+
+// Підписи областей і тектонічних структур, знаки корисних копалин і господарства (екранні координати).
+function paintUkraineLabels(target, ua, toScreen, onScreen, f, base, layers) {
+  const k = clamp(Math.sqrt(f.s * base.W / 900), 0.85, 1.6);
+  const halo = (text, x, y) => {
+    target.strokeText(text, x, y);
+    target.fillText(text, x, y);
+  };
+  // Зайняті місця на екрані: знаки й підписи не мають перекривати одне одного.
+  const boxes = [];
+  const free = (box) => !boxes.some((b) => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3]);
+  // Знаки з підписами; збіг місць (одне місто — кілька галузей) розводимо вбік.
+  const points = [...(layers.minerals ? ua.minerals : []), ...(layers.economy ? ua.economy : [])];
+  const r = 7 * k;
+  const marks = [];
+  points.forEach(({ name, x, y, symbol }) => {
+    let [sx, sy] = toScreen(x, y);
+    if (!onScreen([sx, sy])) return;
+    let shift = 0;
+    while (marks.some((m) => Math.hypot(m.x - sx, m.y - sy) < r * 1.9) && shift < 6) {
+      sx += r * 1.9;
+      shift += 1;
+    }
+    marks.push({ x: sx, y: sy, name, symbol });
+    boxes.push([sx - r, sy - r, sx + r, sy + r]);
+  });
+  if (layers.oblasts) {
+    target.font = `italic 600 ${Math.round(10 * k)}px system-ui, sans-serif`;
+    target.lineWidth = 3;
+    target.strokeStyle = "rgba(255,255,255,.85)";
+    target.fillStyle = "rgba(110,50,90,.9)";
+    ua.oblastLabels.forEach(({ name, x, y }) => {
+      const p = toScreen(x, y);
+      if (!onScreen(p)) return;
+      const w = target.measureText(name).width / 2;
+      const box = [p[0] - w, p[1] - 6 * k, p[0] + w, p[1] + 6 * k];
+      // Назва області поступається знакам: її не малюємо, якщо вона на них налазить.
+      if (!free(box)) return;
+      boxes.push(box);
+      halo(name, p[0], p[1]);
+    });
+  }
+  if (layers.tectonics) {
+    target.font = `700 ${Math.round(10.5 * k)}px system-ui, sans-serif`;
+    target.lineWidth = 3.2;
+    target.strokeStyle = "rgba(255,255,255,.9)";
+    target.fillStyle = "#3b2a22";
+    ua.tectonicLabels.forEach(({ name, x, y }) => {
+      const p = toScreen(x, y);
+      if (!onScreen(p)) return;
+      // Довгі назви — у два рядки.
+      const words = name.split(" ");
+      const lines = words.length > 2 ? [words.slice(0, -2).join(" "), words.slice(-2).join(" ")] : [name];
+      const h = 12 * k;
+      lines.forEach((line, i) => halo(line, p[0], p[1] + (i - (lines.length - 1) / 2) * h));
+    });
+  }
+  marks.forEach(({ x, y, symbol }) => {
+    target.save();
+    target.translate(x, y);
+    target.shadowColor = "rgba(255,255,255,.95)";
+    target.shadowBlur = 3;
+    STAMPS[symbol].draw(target, r, "#d62828", "");
+    target.restore();
+  });
+  // Підпис — праворуч від знака (або ліворуч), якщо там вільно; та сама назва поруч не повторюється.
+  target.font = `600 ${Math.round(9.5 * k)}px system-ui, sans-serif`;
+  target.lineWidth = 3;
+  target.strokeStyle = "rgba(255,255,255,.9)";
+  target.fillStyle = "#2b2b2b";
+  const named = [];
+  marks.forEach(({ x, y, name }) => {
+    if (named.some((n) => n.name === name && Math.hypot(n.x - x, n.y - y) < r * 14)) return;
+    const w = target.measureText(name).width;
+    const right = [x + r + 2, y - 6 * k, x + r + 2 + w, y + 6 * k];
+    const left = [x - r - 2 - w, y - 6 * k, x - r - 2, y + 6 * k];
+    const box = free(right) ? right : free(left) ? left : null;
+    if (!box) return;
+    boxes.push(box);
+    named.push({ name, x, y });
+    target.textAlign = "left";
+    halo(name, box[0], y);
+  });
+  target.textAlign = "center";
 }
 
 // ---------------------------------------------------------------- Малювання
@@ -481,6 +636,14 @@ function paintBase(target, base, f, ratio, layers) {
     target.lineWidth = 0.9 * px;
     target.lineJoin = "round";
     target.stroke(base.rivers);
+  }
+  if (layers.oblasts && base.ukraine) {
+    target.strokeStyle = "rgba(120,60,100,.7)";
+    target.lineWidth = 0.7 * px;
+    target.setLineDash([3 * px, 1.6 * px, 0.8 * px, 1.6 * px]);
+    target.lineJoin = "round";
+    target.stroke(base.ukraine.oblastLines);
+    target.setLineDash([]);
   }
   if (layers.borders) {
     target.strokeStyle = "#b0417a";
@@ -803,10 +966,11 @@ export function stampIconUrl(symbol, color, size = 30) {
 }
 
 // Повне зображення карти (без масштабу) для збереження/здачі.
-export function renderMapImage(data, key, objects, { width = 2000, header = "", footer = "", layers = {}, answers = false, answerSet = "map", zones = null, precip = null, legend = [], note = "" } = {}) {
+export function renderMapImage(data, key, objects, { width = 2000, header = "", footer = "", layers = {}, answers = false, answerSet = "map", zones = null, precip = null, ukraine = null, legend = [], note = "" } = {}) {
   const base = buildBase(data, key);
   attachZones(base, zones);
   attachPrecip(base, precip);
+  attachUkraine(base, ukraine);
   const headerH = header ? Math.round(width * 0.045) : 0;
   const mapH = Math.round(width / (base.W / base.H));
   // Легенда природних зон — смуга під картою.
@@ -901,6 +1065,7 @@ export class OutlineEditor {
     this.zone = null;
     this.zonesData = null;
     this.precipData = null;
+    this.ukraineData = null;
     this.answerSet = "map";
     this.layers = { grid: true, water: true, borders: true, answers: false, zones: false, precip: false, isohyets: false, belts: false };
     this.css = { w: 0, h: 0, dpr: 1 };
@@ -919,6 +1084,7 @@ export class OutlineEditor {
     this.base = buildBase(this.data, this.key);
     attachZones(this.base, this.zonesData);
     attachPrecip(this.base, this.precipData);
+    attachUkraine(this.base, this.ukraineData);
     this.objects = JSON.parse(JSON.stringify(objects || []));
     this.undoStack = [];
     this.redoStack = [];
@@ -950,6 +1116,12 @@ export class OutlineEditor {
   setPrecipData(precipData) {
     this.precipData = precipData;
     attachPrecip(this.base, precipData);
+    this.schedule(true);
+  }
+
+  setUkraineData(ukraineData) {
+    this.ukraineData = ukraineData;
+    attachUkraine(this.base, ukraineData);
     this.schedule(true);
   }
 
