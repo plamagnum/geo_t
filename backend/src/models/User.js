@@ -5,6 +5,8 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 120 },
   login: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 40 },
   passwordHash: { type: String, required: true },
+  // Зашифрована копія пароля учня — лише для перегляду вчителем (services/passwords.js).
+  passwordEnc: { type: String, select: false },
   role: { type: String, enum: ["student", "admin"], default: "student", index: true },
   school: { type: mongoose.Schema.Types.ObjectId, ref: "School", default: null, index: true },
   grade: { type: Number, enum: [...GRADES, null], default: null, index: true },

@@ -7,6 +7,7 @@ import { publicUser, normalizeCode } from "../services/schools.js";
 import { ah, parse, HttpError } from "../middleware/errors.js";
 import { issueToken, clearToken } from "../middleware/auth.js";
 import { GRADES, normalizeLetter } from "../config.js";
+import { encryptPassword, setUserPassword } from "../services/passwords.js";
 
 const router = Router();
 
@@ -49,6 +50,7 @@ router.post("/register", limiter, ah(async (req, res) => {
     name: data.name,
     login: data.login,
     passwordHash: await bcrypt.hash(data.password, 10),
+    passwordEnc: encryptPassword(data.password),
     role: "student",
     school: school._id,
     grade: data.grade,
@@ -61,10 +63,12 @@ router.post("/register", limiter, ah(async (req, res) => {
 
 router.post("/login", limiter, ah(async (req, res) => {
   const { login, password } = parse(z.object({ login: z.string().trim().toLowerCase(), password: z.string() }), req.body);
-  const user = await User.findOne({ login });
+  const user = await User.findOne({ login }).select("+passwordEnc");
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new HttpError(401, "Невірний логін або пароль");
   if (!user.active) throw new HttpError(403, "Обліковий запис вимкнено. Зверніться до вчителя.");
   user.lastLoginAt = new Date();
+  // Учні, зареєстровані до появи перегляду паролів: зберігаємо копію під час першого входу.
+  if (user.role === "student" && !user.passwordEnc) user.passwordEnc = encryptPassword(password);
   await user.save();
   issueToken(res, user);
   res.json({ user: await publicUser(user) });
@@ -83,7 +87,7 @@ router.post("/password", limiter, ah(async (req, res) => {
   if (!req.user) throw new HttpError(401, "Потрібно увійти");
   const { current, next } = parse(z.object({ current: z.string(), next: z.string().min(6, "новий пароль — щонайменше 6 символів").max(100) }), req.body);
   if (!(await bcrypt.compare(current, req.user.passwordHash))) throw new HttpError(400, "Поточний пароль невірний");
-  req.user.passwordHash = await bcrypt.hash(next, 10);
+  await setUserPassword(req.user, next);
   await req.user.save();
   res.json({ ok: true });
 }));

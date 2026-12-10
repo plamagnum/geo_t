@@ -483,3 +483,44 @@ test("Scratch: завантаження проєкту, перевірка ви�
   const exported = await admin.get("/api/admin/questions/export?subject=informatics");
   assert.deepEqual(exported.body.questions.find((x) => x.type === "scratch").requirements, ["greenflag", "loop", "variable", "condition"]);
 });
+
+test("учні: виправлення імені, перегляд і зміна пароля вчителем", async () => {
+  const admin = await agentFor(app, "admin", "admin12345");
+  const { agent, user } = await registerStudent(app, "pw.viewer", 7);
+  assert.equal((await request(app).get(`/api/admin/students/${user.id}/password`)).status, 401);
+  assert.equal((await agent.get(`/api/admin/students/${user.id}/password`)).status, 403);
+  let res = await admin.get(`/api/admin/students/${user.id}/password`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.password, "secret12");
+  assert.equal(res.headers["cache-control"], "no-store");
+
+  // Ім'я з помилкою — виправляє вчитель; у списку видно нове, а пароль не потрапляє у відповіді.
+  res = await admin.put(`/api/admin/students/${user.id}`).send({ name: "  Петренко Іван  " });
+  assert.equal(res.body.student.name, "Петренко Іван");
+  assert.equal((await admin.put(`/api/admin/students/${user.id}`).send({ name: "І" })).status, 400);
+  const list = await admin.get("/api/admin/students").query({ q: "Петренко" });
+  assert.equal(list.body.students.length, 1);
+  assert.ok(!JSON.stringify(list.body).includes("secret12"));
+  assert.ok(!("passwordEnc" in list.body.students[0]));
+
+  await admin.post(`/api/admin/students/${user.id}/password`).send({ password: "newpass7" });
+  assert.equal((await admin.get(`/api/admin/students/${user.id}/password`)).body.password, "newpass7");
+  await agentFor(app, "pw.viewer", "newpass7");
+
+  // Учень змінює пароль сам — учитель бачить новий.
+  const self = await agentFor(app, "pw.viewer", "newpass7");
+  assert.equal((await self.post("/api/auth/password").send({ current: "newpass7", next: "mine-123" })).status, 200);
+  assert.equal((await admin.get(`/api/admin/students/${user.id}/password`)).body.password, "mine-123");
+
+  // Старий обліковий запис без копії пароля: невідомо, доки учень не увійде.
+  await User.updateOne({ _id: user.id }, { $unset: { passwordEnc: 1 } });
+  assert.equal((await admin.get(`/api/admin/students/${user.id}/password`)).body.password, null);
+  await agentFor(app, "pw.viewer", "mine-123");
+  assert.equal((await admin.get(`/api/admin/students/${user.id}/password`)).body.password, "mine-123");
+
+  // Зашифровано в базі, а не відкритим текстом.
+  const raw = await User.collection.findOne({ login: "pw.viewer" });
+  assert.ok(raw.passwordEnc && !raw.passwordEnc.includes("mine-123"));
+  const adminRaw = await User.collection.findOne({ login: "admin" });
+  assert.ok(!adminRaw.passwordEnc);
+});

@@ -592,6 +592,102 @@ function drawSpray(target, o) {
   }
 }
 
+// Пензлик із текстурою: мазок зі щетинок різної товщини й насиченості з «сухими» розривами,
+// як від справжнього пензля. Випадковість задає seed мазка, тож він однаковий після перезавантаження.
+function brushRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function drawBrush(target, o) {
+  const rnd = brushRandom(o.seed || 1);
+  const pts = o.points;
+  const w = o.w;
+  const base = o.zone ? 0.8 : 0.65;
+  if (pts.length === 1) {
+    // Короткий дотик — відбиток щетинок.
+    const [x, y] = pts[0];
+    target.globalAlpha = base * 0.3;
+    target.beginPath();
+    target.arc(x, y, w * 0.45, 0, Math.PI * 2);
+    target.fill();
+    for (let k = 0; k < 26; k += 1) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * w * 0.5;
+      target.globalAlpha = base * (0.35 + rnd() * 0.65);
+      target.beginPath();
+      target.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, w * (0.04 + rnd() * 0.07), 0, Math.PI * 2);
+      target.fill();
+    }
+    return;
+  }
+  // Нормалі за згладженим напрямком і відстань уздовж мазка.
+  const normals = [];
+  const dist = [0];
+  for (let k = 0; k < pts.length; k += 1) {
+    const a = pts[Math.max(0, k - 2)];
+    const b = pts[Math.min(pts.length - 1, k + 2)];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    normals.push([-(b[1] - a[1]) / length, (b[0] - a[0]) / length]);
+    if (k) dist.push(dist[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+  }
+  const total = dist[dist.length - 1];
+  // Мазок звужується на початку й наприкінці, як від натиску пензля.
+  const taper = (d) => 0.45 + 0.55 * Math.min(1, d / (w * 1.2), (total - d) / (w * 1.2));
+  target.lineCap = "butt";
+  // Легка підкладка, щоб мазок читався як цілісна пляма.
+  target.globalAlpha = base * 0.32;
+  target.lineWidth = w * 0.8;
+  target.beginPath();
+  pts.forEach(([x, y], k) => (k ? target.lineTo(x, y) : target.moveTo(x, y)));
+  target.stroke();
+  const count = 22;
+  const chunk = w * 0.35;
+  for (let b = 0; b < count; b += 1) {
+    const offset = ((b + 0.5) / count - 0.5 + (rnd() - 0.5) * 1.4 / count) * w;
+    const width = w * (0.045 + rnd() * 0.08);
+    const strength = 0.5 + rnd() * 0.5;
+    // Сухий пензель: гладкий «шум» уздовж мазка задає розриви й насиченість щетинки.
+    const f1 = 0.9 + rnd() * 1.8;
+    const f2 = 2.6 + rnd() * 3;
+    const fw = 0.3 + rnd() * 0.6;
+    const p1 = rnd() * 6.3;
+    const p2 = rnd() * 6.3;
+    const pw = rnd() * 6.3;
+    const dry = rnd() < 0.3 ? 0.15 + rnd() * 0.45 : -1;
+    const start = rnd() * w * 0.5;
+    const end = total - rnd() * w * 0.5;
+    const ink = (d) => (Math.sin(d / w * f1 + p1) + 0.6 * Math.sin(d / w * f2 + p2)) / 1.6;
+    const at = (k) => {
+      const off = (offset + Math.sin(dist[k] / w * fw + pw) * w * 0.04) * taper(dist[k]);
+      return [pts[k][0] + normals[k][0] * off, pts[k][1] + normals[k][1] * off];
+    };
+    target.lineWidth = width;
+    // Щетинка малюється відрізками ≈ третина ширини мазка, кожен зі своєю насиченістю.
+    let k = 0;
+    while (k < pts.length - 1) {
+      const from = k;
+      while (k < pts.length - 1 && dist[k] - dist[from] < chunk) k += 1;
+      const mid = (dist[from] + dist[k]) / 2;
+      const n = ink(mid);
+      if (mid < start || mid > end || n < dry) continue;
+      target.globalAlpha = base * strength * (0.6 + 0.4 * (n + 1) / 2);
+      target.beginPath();
+      for (let q = from; q <= k; q += 1) {
+        const [x, y] = at(q);
+        if (q === from) target.moveTo(x, y);
+        else target.lineTo(x, y);
+      }
+      target.stroke();
+    }
+  }
+}
+
 export function drawObject(target, o) {
   target.save();
   target.strokeStyle = o.color;
@@ -600,6 +696,7 @@ export function drawObject(target, o) {
   target.lineCap = "round";
   target.lineJoin = "round";
   if (o.type === "spray") drawSpray(target, o);
+  else if (o.type === "brush") drawBrush(target, o);
   else if (o.type === "pen" || o.type === "area") {
     if (o.points.length === 1) {
       target.beginPath();
@@ -1002,7 +1099,7 @@ export class OutlineEditor {
       const t = length ? clamp(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / length, 0, 1) : 0;
       return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy);
     };
-    if (o.type === "pen" || o.type === "area" || o.type === "spray") {
+    if (o.type === "pen" || o.type === "area" || o.type === "spray" || o.type === "brush") {
       if (o.points.length === 1) return Math.hypot(p[0] - o.points[0][0], p[1] - o.points[0][1]) < tolerance + o.w;
       for (let k = 1; k < o.points.length; k += 1) if (seg(p, o.points[k - 1], o.points[k]) < tolerance + o.w / 2) return true;
       return false;
@@ -1048,6 +1145,11 @@ export class OutlineEditor {
         this.draft = { type: "spray", color, w: (this.size * 3 + 6) / s, points: [p] };
         if (this.zone) this.draft.zone = this.zone;
         return { type: "draw" };
+      case "brush":
+        // Ширина як у балончика: 12, 18 або 30 пікселів на екрані.
+        this.draft = { type: "brush", color, w: (this.size * 3 + 6) / s, seed: 1 + Math.floor(Math.random() * 2 ** 30), points: [p] };
+        if (this.zone) this.draft.zone = this.zone;
+        return { type: "draw" };
       case "line":
       case "arrow":
         this.draft = { type: this.tool, color, w, a: p, b: p, head: (this.size * 2.5 + 8) / s };
@@ -1081,7 +1183,7 @@ export class OutlineEditor {
       this.clampView();
       this.schedule(true);
     } else if (d) {
-      if (d.type === "pen" || d.type === "area" || d.type === "spray") {
+      if (d.type === "pen" || d.type === "area" || d.type === "spray" || d.type === "brush") {
         const last = d.points[d.points.length - 1];
         if (Math.hypot(p[0] - last[0], p[1] - last[1]) * this.frame().s > 1.5) d.points.push(p);
       } else if (d.type === "line" || d.type === "arrow") d.b = p;

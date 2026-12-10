@@ -1,5 +1,4 @@
 import { Router } from "express";
-import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { User, Submission, School } from "../../models/index.js";
 import { GRADES, normalizeLetter } from "../../config.js";
@@ -7,6 +6,7 @@ import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { grade, escapeRegex, objectId } from "./common.js";
 import { schoolNames } from "../../services/schools.js";
+import { setUserPassword, decryptPassword } from "../../services/passwords.js";
 
 const router = Router();
 
@@ -67,9 +67,17 @@ router.post("/:id/password", ah(async (req, res) => {
   const { password } = parse(z.object({ password: z.string().min(6, "пароль — щонайменше 6 символів").max(100) }), req.body);
   const user = await User.findOne({ _id: req.params.id, role: "student" });
   if (!user) throw notFound("Учня");
-  user.passwordHash = await bcrypt.hash(password, 10);
+  await setUserPassword(user, password);
   await user.save();
   res.json({ ok: true });
+}));
+
+// Перегляд пароля учня (null — пароль задано до появи цієї можливості і учень ще не входив відтоді).
+router.get("/:id/password", ah(async (req, res) => {
+  const user = await User.findOne({ _id: req.params.id, role: "student" }).select("+passwordEnc");
+  if (!user) throw notFound("Учня");
+  res.set("Cache-Control", "no-store");
+  res.json({ password: decryptPassword(user.passwordEnc) });
 }));
 
 router.delete("/:id", ah(async (req, res) => {

@@ -35,6 +35,7 @@ async function submit() {
       <label class="field"><span>Поточний пароль</span><input v-model="form.current" type="password" autocomplete="current-password" required></label>
       <label class="field"><span>Новий пароль</span><input v-model="form.next" type="password" autocomplete="new-password" minlength="6" required></label>
       <label class="field"><span>Новий пароль ще раз</span><input v-model="form.next2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <p v-if="auth.user.role === 'student'" class="hint mb0">Учитель бачить твій пароль, щоб підказати, якщо забудеш. Не використовуй пароль від пошти чи інших сайтів.</p>
       <div v-if="error" class="alert alert-error">{{ error }}</div>
       <button class="btn btn-primary" type="submit" :disabled="busy">Зберегти</button>
     </form>

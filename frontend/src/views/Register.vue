@@ -76,6 +76,7 @@ async function submit() {
           <label class="field"><span>Пароль</span><input v-model="form.password" type="password" autocomplete="new-password" minlength="6" required></label>
           <label class="field"><span>Ще раз</span><input v-model="form.password2" type="password" autocomplete="new-password" minlength="6" required></label>
         </div>
+        <p class="hint mb0">Учитель зможе підказати пароль, якщо ти його забудеш. Тому придумай новий пароль — не той, що від пошти чи інших сайтів.</p>
         <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
         <button class="btn btn-primary btn-block" type="submit" :disabled="busy">{{ busy ? "Реєстрація…" : "Зареєструватися" }}</button>
         <p class="center mb0">Уже є обліковий запис? <RouterLink to="/login">Увійти</RouterLink></p>

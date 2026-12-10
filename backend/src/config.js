@@ -8,6 +8,8 @@ export const config = {
   port: Number(env.PORT || 3000),
   mongoUri: env.MONGO_URI || "mongodb://127.0.0.1:27017/geo_quiz",
   jwtSecret: env.JWT_SECRET || (isProd ? "" : "dev-secret-change-me"),
+  // Ключ шифрування паролів учнів (щоб учитель міг їх переглянути). Порожньо — використовується JWT_SECRET.
+  passwordKey: env.PASSWORD_KEY || env.JWT_SECRET || (isProd ? "" : "dev-secret-change-me"),
   cookieSecure: env.COOKIE_SECURE === "true",
   uploadDir: path.resolve(env.UPLOAD_DIR || "./uploads"),
   adminLogin: (env.ADMIN_LOGIN || "admin").toLowerCase(),
