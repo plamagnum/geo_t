@@ -115,7 +115,7 @@ async function seedInitialData() {
     });
     admin.recalcVitals(true);
     await admin.save();
-    console.log(`[SEED] Створено адміністратора: ${adminUsername} / ${adminPassword}`);
+    console.log(`[SEED] Створено адміністратора: ${adminUsername}`);
   }
 
   for (const botData of DEFAULT_BOTS) {

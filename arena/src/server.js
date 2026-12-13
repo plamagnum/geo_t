@@ -31,7 +31,18 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// На сервері (NODE_ENV=production) не запускаємося зі стандартними секретами.
+function checkProductionSecrets() {
+  if (process.env.NODE_ENV !== 'production') return;
+  const missing = ['JWT_SECRET', 'ADMIN_PASSWORD'].filter((name) => !process.env[name]);
+  if (missing.length > 0) {
+    console.error(`[FATAL] Задайте змінні середовища: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+}
+
 async function start() {
+  checkProductionSecrets();
   try {
     await connectDB();
     await seedInitialData();

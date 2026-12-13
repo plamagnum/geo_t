@@ -1,0 +1,22 @@
+# Арена (браузерна RPG) — додатковий модуль, поки що з окремим входом.
+# Запуск разом з основним сайтом:
+#   docker compose -f docker-compose.yml -f docker-compose.arena.yml up -d --build
+# Використовує ту саму MongoDB, що й сайт, але окрему базу «arena».
+services:
+  arena:
+    build: ./arena
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      MONGO_URI: mongodb://mongo:27017/arena
+      JWT_SECRET: ${ARENA_JWT_SECRET:?задайте ARENA_JWT_SECRET у файлі .env}
+      ADMIN_USERNAME: ${ARENA_ADMIN_LOGIN:-admin}
+      ADMIN_PASSWORD: ${ARENA_ADMIN_PASSWORD:?задайте ARENA_ADMIN_PASSWORD у файлі .env}
+      TZ: ${TZ:-Europe/Kyiv}
+    # Лише з цього комп'ютера; назовні арена відкриватиметься через nginx.
+    ports:
+      - "127.0.0.1:${ARENA_PORT:-3100}:3000"

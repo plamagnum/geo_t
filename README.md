@@ -2,6 +2,8 @@
 
 Вебзастосунок для уроків географії та інформатики в 5–11 класах однієї або кількох шкіл. Учні реєструються за кодом своєї школи, виконують тести й практичні роботи (з географії — на контурних картах). Учитель керує запитаннями, тестами й картами, видає завдання класам або окремим учням і перевіряє роботи.
 
+Це спільний репозиторій навчальної платформи: основний сайт (`backend/`, `frontend/`, `parser/`) і модуль «Арена» (`arena/`, браузерна RPG, раніше окремий репозиторій `node_combats`). Арена поки працює з власним входом; об'єднання облікових записів і нагороди за навчання — наступні кроки.
+
 ## Можливості
 
 **Учні**
@@ -105,6 +107,21 @@ docker compose up -d --build
 
 Якщо сайт працює через HTTPS, задайте `COOKIE_SECURE=true`.
 
+### Арена
+
+Арена запускається разом із сайтом окремим файлом compose. Вона використовує ту саму MongoDB, але свою базу `arena`.
+
+1. У `.env` задайте `ARENA_JWT_SECRET` (окремий довгий випадковий рядок) і `ARENA_ADMIN_PASSWORD`.
+2. Запустіть:
+
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.arena.yml up -d --build
+   ```
+
+- Арена: <http://localhost:3100> (лише з цього комп'ютера). Адміністратор — `ARENA_ADMIN_LOGIN` / `ARENA_ADMIN_PASSWORD`.
+- Без цього файлу (`docker compose up -d`) запускається лише основний сайт, як і раніше.
+- Окремо, без сайту, арену можна запустити з теки `arena/` (див. `arena/README.md`).
+
 ## Розробка без Docker
 
 Потрібні Node.js 22+, Python 3.12+ і запущена MongoDB (наприклад, `docker run -d -p 27017:27017 mongo:7`).
@@ -205,7 +222,9 @@ tools/build-zones.mjs     генерує zones-data.json із RESOLVE Ecoregions
 tools/build-precip.mjs    генерує precip-data.json із норм опадів GPCC
 tools/icon-grid.py        висоти ICON-EU (GRIB2) → регулярна сітка JSON
 tools/build-ukraine.mjs   генерує ukraine-data.json (рельєф, області, тектоніка)
+arena/              «Арена» — браузерна RPG (Express + MongoDB, vanilla JS), колишній node_combats
 docker-compose.yml  mongo, backend, parser, frontend (nginx), mongo-express
+docker-compose.arena.yml  сервіс arena (додається до основного файлу)
 ```
 
 ## Дані карт
