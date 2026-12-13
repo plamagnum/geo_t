@@ -23,8 +23,14 @@ export const config = {
 
 export const GRADES = [5, 6, 7, 8, 9, 10, 11];
 
-export const SUBJECTS = ["geography", "informatics"];
-export const SUBJECT_TITLES = { geography: "Географія", informatics: "Інформатика" };
+// Можливості, які предмет вмикає в інтерфейсі: контурні карти, програмування (Python і Scratch).
+export const SUBJECT_FEATURES = ["maps", "code"];
+// Предмети, що створюються під час першого запуску. Далі предмети керуються в адмінці («Предмети»).
+export const DEFAULT_SUBJECTS = [
+  { key: "geography", title: "Географія", short: "геогр.", color: "#22593a", features: ["maps"], order: 1 },
+  { key: "informatics", title: "Інформатика", short: "інформ.", color: "#2c3f8f", features: ["code"], order: 2 },
+  { key: "health", title: "Основи здоров'я", short: "здоров.", color: "#9a3412", features: [], order: 3 }
+];
 
 // Буква класу: «А», «Б»… або порожньо, якщо паралель одна.
 export const normalizeLetter = (value) => String(value || "").trim().toUpperCase().replace(/[^А-ЯҐЄІЇA-Z0-9]/g, "").slice(0, 3);

@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadStudents, students, loadSchools, schools, classLabel } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadStudents, students, loadSchools, schools, classLabel, subjectStyle } from "../../lookups.js";
 import { dateTime } from "../../format.js";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
@@ -63,7 +63,7 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
     <label v-if="letters.length || filters.letter" class="field"><span>Буква</span><select v-model="filters.letter"><option value="">Усі</option><option v-for="l in letters" :key="l" :value="l">{{ l }}</option></select></label>
     <label class="field"><span>Учень</span><select v-model="filters.student"><option value="">Усі учні</option><option v-for="s in studentOptions" :key="s._id" :value="s._id">{{ s.name }} ({{ classLabel(s.grade, s.classLetter) }})</option></select></label>
     <label class="field"><span>Завдання</span><select v-model="filters.assignment"><option value="">Усі</option><option v-for="a in assignments" :key="a._id" :value="a._id">{{ titleOf(a) }}</option></select></label>
-    <label v-if="subject !== 'informatics'" class="field"><span>Тип</span><select v-model="filters.kind"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option></select></label>
+    <label v-if="!subject || hasFeature(subject, 'maps')" class="field"><span>Тип</span><select v-model="filters.kind"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option></select></label>
     <label class="field"><span>Статус</span><select v-model="filters.status"><option value="">Здані</option><option value="submitted">На перевірці</option><option value="checked">Перевірені</option><option value="returned">Повернені</option><option value="in_progress">Виконуються</option></select></label>
     <label class="field"><span>Здано з</span><input v-model="filters.from" type="date"></label>
     <label class="field"><span>по</span><input v-model="filters.to" type="date"></label>
@@ -85,7 +85,7 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
         <tr v-else-if="!data.submissions.length"><td colspan="6" class="empty">Немає робіт за цими умовами.</td></tr>
         <tr v-for="s in data.submissions" :key="s.id" class="clickable" @click="router.push(`/admin/results/${s.id}`)">
           <td><b>{{ s.student?.name || "видалений учень" }}</b> <span class="muted small">{{ classLabel(s.grade, s.classLetter) }}<template v-if="schools.length > 1"> · {{ s.schoolName }}</template></span></td>
-          <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :class="s.subject" :title="SUBJECTS[s.subject]">{{ SUBJECT_SHORT[s.subject] }}</span> {{ s.assignment?.title || "—" }} <span class="muted small">({{ s.kind === "test" ? "тест" : "карта" }}<template v-if="s.attempt > 1">, спроба {{ s.attempt }}</template>)</span></td>
+          <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :style="subjectStyle(s.subject)" :title="SUBJECTS[s.subject]">{{ SUBJECT_SHORT[s.subject] }}</span> {{ s.assignment?.title || "—" }} <span class="muted small">({{ s.kind === "test" ? "тест" : "карта" }}<template v-if="s.attempt > 1">, спроба {{ s.attempt }}</template>)</span></td>
           <td data-label="Здано" class="nowrap small">{{ dateTime(s.submittedAt) }}</td>
           <td data-label="Статус"><StatusBadge :status="s.status" :late="s.late" /><span v-if="s.autoSubmitted" class="badge" title="Здано автоматично після завершення часу">авто</span></td>
           <td data-label="Бали" class="small">{{ s.score !== null ? `${s.score}/${s.maxScore}` : "—" }}</td>

@@ -1,9 +1,9 @@
 import mongoose from "mongoose";
-import { SUBJECTS } from "../config.js";
+import { hasSubject, defaultSubjectKey } from "../services/subjects.js";
 
 const topicSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 200 },
-  subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
+  subject: { type: String, default: defaultSubjectKey, index: true, validate: { validator: hasSubject, message: "Невідомий предмет" } },
   grade: { type: Number, default: null, index: true },
   // Тема практичної роботи (контурні карти) чи тестова тема.
   practical: { type: Boolean, default: false },

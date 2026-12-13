@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { User, School, Assignment, Submission, Topic, Question, Test } from "./models/index.js";
 import { config } from "./config.js";
 import { uniqueCode, normalizeCode } from "./services/schools.js";
+import { ensureSubjects } from "./services/subjects.js";
 
 // Створює обліковий запис вчителя під час першого запуску.
 export async function ensureAdmin() {
@@ -27,8 +28,9 @@ export async function ensureSchool() {
   return school;
 }
 
-// Перенесення даних зі старої версії (лише географія, класи без шкіл).
+// Перенесення даних зі старої версії (лише географія, класи без шкіл, предмети в коді).
 export async function migrate() {
+  await ensureSubjects();
   const school = await ensureSchool();
   await User.updateMany({ role: "student", school: null }, { $set: { school: school._id } });
   await User.updateMany({ classLetter: { $exists: false } }, { $set: { classLetter: "" } });

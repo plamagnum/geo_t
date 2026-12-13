@@ -8,7 +8,8 @@ import { questionView, scoreQuestion } from "../../services/questionTypes.js";
 import { toMark } from "../../services/scoring.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { pageParams, subjectFilter } from "./common.js";
-import { normalizeLetter, SUBJECT_TITLES } from "../../config.js";
+import { normalizeLetter } from "../../config.js";
+import { subjectTitle } from "../../services/subjects.js";
 import { schoolNames } from "../../services/schools.js";
 
 const router = Router();
@@ -111,7 +112,7 @@ router.get("/export.csv", ah(async (req, res) => {
   const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
   const lines = [["Учень", "Логін", "Школа", "Клас", "Предмет", "Завдання", "Тип", "Спроба", "Статус", "Здано", "Із запізненням", "Бали", "Відсоток", "Оцінка", "Коментар"].join(";")];
   subs.map((s) => row(s, names)).forEach((r) => lines.push([
-    r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, SUBJECT_TITLES[r.subject] || "", r.assignment?.title, r.kind === "test" ? "тест" : "контурна карта", r.attempt,
+    r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? "тест" : "контурна карта", r.attempt,
     statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment
   ].map(esc).join(";")));
   res.setHeader("Content-Type", "text/csv; charset=utf-8");

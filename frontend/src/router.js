@@ -33,6 +33,7 @@ const routes = [
       { path: "tests/:id", component: () => import("./views/admin/TestEdit.vue"), meta: { title: "Редагування тесту" } },
       { path: "maps", component: () => import("./views/admin/MapWorks.vue"), meta: { title: "Контурні карти" } },
       { path: "topics", component: () => import("./views/admin/Topics.vue"), meta: { title: "Теми" } },
+      { path: "subjects", component: () => import("./views/admin/Subjects.vue"), meta: { title: "Предмети" } },
       { path: "students", component: () => import("./views/admin/Students.vue"), meta: { title: "Учні" } },
       { path: "schools", component: () => import("./views/admin/Schools.vue"), meta: { title: "Школи й класи" } },
       { path: "parser", component: () => import("./views/admin/Parser.vue"), meta: { title: "Парсер запитань" } },

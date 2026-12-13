@@ -537,3 +537,49 @@ test("учні: виправлення імені, перегляд і змін�
   const adminRaw = await User.collection.findOne({ login: "admin" });
   assert.ok(!adminRaw.passwordEnc);
 });
+
+test("предмети: стандартні три, «Основи здоров'я», керування в адмінці", async () => {
+  // Список предметів доступний без входу (назви й кольори значків).
+  const pub = await request(app).get("/api/subjects");
+  assert.equal(pub.status, 200);
+  assert.deepEqual(pub.body.subjects.map((s) => s.key), ["geography", "informatics", "health"]);
+  assert.equal(pub.body.subjects[2].title, "Основи здоров'я");
+  assert.deepEqual(pub.body.subjects[0].features, ["maps"]);
+
+  // Матеріали з основ здоров'я створюються так само, як з інших предметів.
+  const q = await admin.post("/api/admin/questions").send({ text: "Скільки триває здоровий сон підлітка?", options: [{ text: "8–10 годин", correct: true }, { text: "4 години" }], subject: "health" });
+  assert.equal(q.status, 201, q.text);
+  assert.equal(q.body.question.subject, "health");
+  assert.equal((await admin.get("/api/admin/questions?subject=health")).body.total, 1);
+  assert.equal((await admin.post("/api/admin/questions").send({ text: "?", options: [{ text: "a", correct: true }, { text: "b" }], subject: "astrology" })).status, 400);
+
+  // Новий предмет: ключ — транслітерація назви, повтори можливостей прибираються.
+  const created = await admin.post("/api/admin/subjects").send({ title: "Астрономія", short: "астр.", color: "#123456", features: ["maps", "maps"] });
+  assert.equal(created.status, 201, created.text);
+  const astro = created.body.subject;
+  assert.equal(astro.key, "astronomiia");
+  assert.deepEqual(astro.features, ["maps"]);
+  assert.equal((await admin.post("/api/admin/subjects").send({ title: "астрономія" })).status, 409);
+  assert.equal((await admin.post("/api/admin/subjects").send({ title: "Хімія", color: "red" })).status, 400);
+
+  // Перейменування не змінює ключа.
+  const renamed = await admin.put(`/api/admin/subjects/${astro._id}`).send({ title: "Астрономія і космос", features: [] });
+  assert.equal(renamed.status, 200, renamed.text);
+  assert.equal(renamed.body.subject.key, "astronomiia");
+
+  // Предмет з матеріалами видалити не можна.
+  const aq = await admin.post("/api/admin/questions").send({ text: "Найближча зірка?", options: [{ text: "Сонце", correct: true }, { text: "Сіріус" }], subject: "astronomiia" });
+  assert.equal(aq.status, 201, aq.text);
+  const list = await admin.get("/api/admin/subjects");
+  assert.equal(list.body.subjects.find((s) => s.key === "astronomiia").usage.questions, 1);
+  assert.equal((await admin.delete(`/api/admin/subjects/${astro._id}`)).status, 409);
+  await admin.delete(`/api/admin/questions/${aq.body.question._id}`);
+  assert.equal((await admin.delete(`/api/admin/subjects/${astro._id}`)).status, 200);
+  assert.ok(!(await request(app).get("/api/subjects")).body.subjects.some((s) => s.key === "astronomiia"));
+
+  // Повторний запуск не дублює стандартних предметів; учні не мають доступу до керування.
+  await migrate();
+  assert.equal((await request(app).get("/api/subjects")).body.subjects.length, 3);
+  const { agent: student } = await registerStudent(app, "subj.student", 8);
+  assert.equal((await student.get("/api/admin/subjects")).status, 403);
+});

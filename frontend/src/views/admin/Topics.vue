@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from "vue";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, defaultSubject, loadTopics, topics } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, defaultSubject, hasFeature, loadTopics, topics, subjectStyle } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
 import Icon from "../../components/Icon.vue";
 
@@ -53,7 +53,7 @@ async function remove(t) {
       <thead><tr><th>Назва</th><th>Клас</th><th>Тип</th><th>Запитань</th><th></th></tr></thead>
       <tbody>
         <tr v-for="t in list" :key="t._id">
-          <td><span v-if="!subject" class="subject-badge" :class="t.subject" :title="SUBJECTS[t.subject]">{{ SUBJECT_SHORT[t.subject || "geography"] }}</span> <b>{{ t.title }}</b><div v-if="t.description" class="muted small">{{ t.description }}</div></td>
+          <td><span v-if="!subject" class="subject-badge" :style="subjectStyle(t.subject)" :title="SUBJECTS[t.subject]">{{ SUBJECT_SHORT[t.subject || "geography"] }}</span> <b>{{ t.title }}</b><div v-if="t.description" class="muted small">{{ t.description }}</div></td>
           <td data-label="Клас">{{ t.grade ? `${t.grade} кл.` : "усі" }}</td>
           <td data-label="Тип"><span class="badge" :class="t.practical ? 'badge-progress' : ''">{{ t.practical ? "практична робота" : "тести" }}</span></td>
           <td data-label="Запитань"><RouterLink :to="`/admin/questions?topic=${t._id}`">{{ t.questionCount }}</RouterLink></td>
@@ -75,7 +75,7 @@ async function remove(t) {
       <label class="field"><span>Клас</span>
         <select v-model="editing.grade"><option :value="null">Для всіх класів</option><option v-for="g in GRADES" :key="g" :value="g">{{ g }} клас</option></select>
       </label>
-      <label v-if="editing.subject === 'geography'" class="check"><input v-model="editing.practical" type="checkbox"> Тема практичної роботи (контурні карти)</label>
+      <label v-if="hasFeature(editing.subject, 'maps')" class="check"><input v-model="editing.practical" type="checkbox"> Тема практичної роботи (контурні карти)</label>
       <label class="field"><span>Опис</span><textarea v-model="editing.description" maxlength="2000" /></label>
     </form>
     <template #foot>

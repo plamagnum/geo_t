@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadTopics, topicsFor, topicTitle } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadTopics, topicsFor, topicTitle, subjectStyle } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
 import QuestionForm, { blankQuestion, questionToForm, formToBody } from "../../components/QuestionForm.vue";
 import { TYPE_SHORT } from "../../questionTypes.js";
@@ -185,7 +185,7 @@ async function exportJson() {
             <div class="q-preview" style="cursor: pointer" @click="edit(q)">
               <div class="row" style="gap: 8px; flex-wrap: nowrap; align-items: flex-start">
                 <img v-if="q.image" :src="q.image" class="thumb-sm" alt="">
-                <span v-if="!subject" class="subject-badge" :class="q.subject" :title="SUBJECTS[q.subject]">{{ SUBJECT_SHORT[q.subject || "geography"] }}</span>
+                <span v-if="!subject" class="subject-badge" :style="subjectStyle(q.subject)" :title="SUBJECTS[q.subject]">{{ SUBJECT_SHORT[q.subject || "geography"] }}</span>
                 <b>{{ q.text }}</b>
               </div>
               <pre v-if="q.code" class="code-block small-code">{{ q.code }}</pre>

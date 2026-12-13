@@ -7,3 +7,4 @@ export { MapWork } from "./MapWork.js";
 export { Assignment } from "./Assignment.js";
 export { Submission } from "./Submission.js";
 export { ParseJob } from "./ParseJob.js";
+export { Subject } from "./Subject.js";

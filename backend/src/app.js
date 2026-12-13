@@ -8,6 +8,7 @@ import { errorHandler } from "./middleware/errors.js";
 import authRoutes from "./routes/auth.js";
 import studentRoutes from "./routes/student.js";
 import adminRoutes from "./routes/admin/index.js";
+import { subjects } from "./services/subjects.js";
 
 export function createApp() {
   const app = express();
@@ -35,6 +36,10 @@ export function createApp() {
   }, express.static(config.uploadDir, { maxAge: "7d", index: false, fallthrough: false }));
 
   app.use("/api", loadUser);
+  // Список предметів (назви й кольори значків) — потрібен і учням, і на сторінках без входу.
+  app.get("/api/subjects", (req, res) => {
+    res.json({ subjects: subjects().map(({ key, title, short, color, features, order }) => ({ key, title, short, color, features, order })) });
+  });
   app.use("/api/auth", authRoutes);
   app.use("/api/student", requireRole("student"), studentRoutes);
   app.use("/api/admin", requireRole("admin"), adminRoutes);

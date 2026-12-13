@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { SUBJECTS } from "../config.js";
+import { hasSubject, defaultSubjectKey } from "../services/subjects.js";
 import { QUESTION_TYPES } from "../services/questionTypes.js";
 import { REQUIREMENTS } from "../services/scratch.js";
 
@@ -29,7 +29,7 @@ const requirementSchema = new mongoose.Schema({
 
 const questionSchema = new mongoose.Schema({
   topic: { type: mongoose.Schema.Types.ObjectId, ref: "Topic", default: null, index: true },
-  subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
+  subject: { type: String, default: defaultSubjectKey, index: true, validate: { validator: hasSubject, message: "Невідомий предмет" } },
   grade: { type: Number, default: null, index: true },
   type: { type: String, enum: QUESTION_TYPES, default: "single" },
   text: { type: String, required: true, maxlength: 5000 },

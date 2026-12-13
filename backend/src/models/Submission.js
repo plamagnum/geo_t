@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { SUBJECTS } from "../config.js";
+import { hasSubject, defaultSubjectKey } from "../services/subjects.js";
 
 const itemSchema = new mongoose.Schema({
   question: { type: mongoose.Schema.Types.ObjectId, ref: "Question" },
@@ -27,7 +27,7 @@ const submissionSchema = new mongoose.Schema({
   school: { type: mongoose.Schema.Types.ObjectId, ref: "School", default: null, index: true },
   grade: { type: Number, index: true },
   classLetter: { type: String, default: "" },
-  subject: { type: String, enum: SUBJECTS, default: "geography", index: true },
+  subject: { type: String, default: defaultSubjectKey, index: true, validate: { validator: hasSubject, message: "Невідомий предмет" } },
   attempt: { type: Number, default: 1 },
   // in_progress → submitted → checked; returned — повернено на доопрацювання.
   status: { type: String, enum: ["in_progress", "submitted", "checked", "returned"], default: "in_progress", index: true },

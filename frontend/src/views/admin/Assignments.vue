@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadSchools, schools, classLabel } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadSchools, schools, classLabel, subjectStyle } from "../../lookups.js";
 import { dateTime, toLocalInput } from "../../format.js";
 import { MAPS } from "../../outline/maps.js";
 import Modal from "../../components/Modal.vue";
@@ -29,9 +29,9 @@ async function loadSources() {
 }
 
 watch(subject, load);
-// Тести поточного предмета (контурні карти — лише географія).
+// Тести поточного предмета (контурні карти — лише для предметів, де їх увімкнено).
 const testOptions = computed(() => tests.value.filter((t) => !subject.value || (t.subject || "geography") === subject.value || t._id === editing.value?.test));
-const mapsAllowed = computed(() => subject.value !== "informatics");
+const mapsAllowed = computed(() => !subject.value || hasFeature(subject.value, "maps"));
 
 onMounted(async () => {
   loadSchools().catch(notifyError);
@@ -124,7 +124,7 @@ const targetLabel = (a) => {
         <tr v-for="a in list" :key="a._id" class="clickable" :style="{ opacity: a.active ? 1 : .55 }" @click="router.push(`/admin/results?assignment=${a._id}`)">
           <td>
             <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "test" ? "тест" : "карта" }}</span>
-            <span v-if="!subject" class="subject-badge" :class="a.subject" :title="SUBJECTS[a.subject]">{{ SUBJECT_SHORT[a.subject] }}</span>
+            <span v-if="!subject" class="subject-badge" :style="subjectStyle(a.subject)" :title="SUBJECTS[a.subject]">{{ SUBJECT_SHORT[a.subject] }}</span>
             <b> {{ titleOf(a) }}</b>
             <div v-if="a.kind === 'map'" class="muted small">{{ MAPS[a.mapWork?.baseMap]?.title }}</div>
             <div v-if="!a.active" class="muted small">приховано від учнів</div>

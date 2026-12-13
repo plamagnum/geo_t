@@ -4,7 +4,7 @@ import { api } from "../api.js";
 import { requirementCatalog, loadRequirementCatalog, catalogEntry, REQUIREMENT_PRESETS, playerUrl } from "../scratch.js";
 import ImageInput from "./ImageInput.vue";
 import Icon from "./Icon.vue";
-import { GRADES, SUBJECTS, topicsFor, topicTitle } from "../lookups.js";
+import { GRADES, SUBJECTS, topicsFor, topicTitle, hasFeature, subjectWith } from "../lookups.js";
 import { QUESTION_TYPES } from "../questionTypes.js";
 const CodeEditor = defineAsyncComponent(() => import("./CodeEditor.vue"));
 
@@ -34,19 +34,19 @@ function setType(type) {
   if (type === "text" && !q.value.accepted?.length) q.value.accepted = [""];
   if (type === "scratch") {
     if (!q.value.requirements?.length) q.value.requirements = [{ check: "greenflag", min: null, value: "" }, { check: "loop", min: null, value: "" }];
-    if (!q.value.subject || q.value.subject === "geography") q.value.subject = "informatics";
+    if (!hasFeature(q.value.subject, "code") && subjectWith("code")) q.value.subject = subjectWith("code");
     loadRequirementCatalog().catch(() => {});
     return;
   }
   if (type === "program") {
     if (!q.value.tests?.length) q.value.tests = [blankTest(), blankTest()];
-    if (!q.value.subject || q.value.subject === "geography") q.value.subject = "informatics";
+    if (!hasFeature(q.value.subject, "code") && subjectWith("code")) q.value.subject = subjectWith("code");
     return;
   }
   if (type === "match" && prev !== "match") q.value.options.forEach((o) => { o._extra = false; });
   while (type !== "text" && q.value.options.length < 2) q.value.options.push(blankOption());
   // Для впорядкування й коду зручний моноширинний шрифт.
-  if (type === "order" && q.value.subject === "informatics") q.value.mono = true;
+  if (type === "order" && hasFeature(q.value.subject, "code")) q.value.mono = true;
 }
 
 const addOption = () => q.value.options.push(blankOption());

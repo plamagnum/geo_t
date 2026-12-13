@@ -6,6 +6,7 @@ import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { GRADES, normalizeLetter } from "../../config.js";
 import { objectId, optionalId, subjectFilter } from "./common.js";
+import { mapSubjectKey } from "../../services/subjects.js";
 
 const router = Router();
 const date = z.union([z.coerce.date(), z.literal(""), z.null()]).optional().transform((v) => (v ? v : null));
@@ -42,7 +43,7 @@ async function prepare(body) {
     data.subject = test.subject || "geography";
     data.mapWork = null;
   } else {
-    data.subject = "geography";
+    data.subject = mapSubjectKey();
     if (!(await MapWork.exists({ _id: data.mapWork }))) throw notFound("Контурну карту");
     data.test = null;
   }
