@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Combats Arena — Браузерна RPG</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div id="toast" class="toast hidden"></div>
@@ -16,7 +16,14 @@
       <h1>COMBATS ARENA</h1>
       <p class="subtitle">Класичні покрокові бої, екіпірування та PvP</p>
 
-      <div class="auth-tabs">
+      <!-- Вхід через сайт уроків (якщо арену підключено до нього) -->
+      <div id="sso-block" class="sso-block hidden">
+        <p class="muted">Персонаж прив'язаний до вашого облікового запису на сайті уроків — окремий пароль не потрібен.</p>
+        <a id="sso-login" class="btn btn-primary full-width" href="/go/arena">Увійти через сайт уроків</a>
+        <button id="sso-admin-toggle" class="btn btn-ghost btn-sm" type="button">Вхід адміністратора</button>
+      </div>
+
+      <div id="auth-tabs" class="auth-tabs">
         <button id="tab-login" class="tab-btn active" type="button">Вхід</button>
         <button id="tab-register" class="tab-btn" type="button">Швидка реєстрація</button>
       </div>
@@ -33,7 +40,7 @@
         <button id="auth-submit" class="btn btn-primary full-width" type="submit">Увійти на арену</button>
       </form>
 
-      <div class="auth-hint">
+      <div id="auth-hint" class="auth-hint">
         <div>Адмін за замовчуванням: <code>admin</code> / <code>admin123</code></div>
         <div>Панель MongoDB: <a href="http://localhost:8081" target="_blank" rel="noopener">Mongo Express (:8081)</a></div>
       </div>
@@ -49,12 +56,14 @@
           <button id="nav-arena" class="nav-btn active" type="button">Арена (Боти)</button>
           <button id="nav-pvp" class="nav-btn" type="button">PvP Арена</button>
           <button id="nav-shop" class="nav-btn" type="button">Магазин і Спорядження</button>
+          <button id="nav-study" class="nav-btn hidden" type="button">📚 Навчання</button>
           <button id="nav-admin" class="nav-btn hidden" type="button">Адмін-панель</button>
         </nav>
       </div>
       <div class="topbar-right">
         <span id="header-user" class="user-pill"></span>
-        <a class="btn btn-ghost btn-sm" href="http://localhost:8081" target="_blank" rel="noopener">Mongo Express</a>
+        <a id="site-link" class="btn btn-ghost btn-sm hidden" href="/">📚 Уроки</a>
+        <a id="mongo-link" class="btn btn-ghost btn-sm" href="http://localhost:8081" target="_blank" rel="noopener">Mongo Express</a>
         <button id="btn-logout" class="btn btn-danger btn-sm" type="button">Вийти</button>
       </div>
     </header>
@@ -334,6 +343,31 @@
       </section>
 
       <!-- Вкладка: Адмін-панель -->
+      <!-- Вкладка: нагороди за оцінки на сайті уроків -->
+      <section id="view-study" class="hidden">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Нагороди за навчання</h2>
+            <button id="btn-claim" class="btn btn-success btn-sm" type="button" disabled>Забрати нагороду</button>
+          </div>
+          <p id="study-hint" class="muted"></p>
+          <div id="study-summary" class="study-summary"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Завдання</th>
+                  <th>Оцінка</th>
+                  <th>Нагорода</th>
+                  <th>Стан</th>
+                </tr>
+              </thead>
+              <tbody id="study-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section id="view-admin" class="hidden">
         <div class="admin-subtabs">
           <button id="admin-tab-users" class="tab-btn active" type="button">Персонажі (CRUD + Покращення)</button>
@@ -494,6 +528,6 @@
     </div>
   </div>
 
-  <script src="/app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

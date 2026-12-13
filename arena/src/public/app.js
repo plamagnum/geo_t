@@ -15,6 +15,8 @@ const state = {
   adminUsers: [],
   adminBots: [],
   adminItems: [],
+  config: { sso: false, loginUrl: '/go/arena', siteUrl: '/' },
+  study: null,
 };
 
 const STAT_LABELS = {
@@ -47,7 +49,8 @@ async function api(path, options = {}) {
   if (state.token) {
     headers.Authorization = `Bearer ${state.token}`;
   }
-  const res = await fetch(path, { ...options, headers });
+  // Відносна адреса: арена може працювати як у корені домену, так і за адресою /arena/.
+  const res = await fetch(path.replace(/^\//, ''), { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || 'Помилка запиту');
@@ -122,7 +125,7 @@ $('btn-logout').addEventListener('click', () => {
 
 function switchMainTab(tab) {
   state.currentTab = tab;
-  ['arena', 'pvp', 'shop', 'admin'].forEach((t) => {
+  ['arena', 'pvp', 'shop', 'study', 'admin'].forEach((t) => {
     $(`nav-${t}`).classList.toggle('active', t === tab);
     $(`view-${t}`).classList.toggle('hidden', t !== tab);
   });
@@ -140,12 +143,16 @@ function switchMainTab(tab) {
   if (tab === 'admin') {
     loadAdminData();
   }
+  if (tab === 'study') {
+    loadStudy();
+  }
 }
 
 $('nav-arena').addEventListener('click', () => switchMainTab('arena'));
 $('nav-pvp').addEventListener('click', () => switchMainTab('pvp'));
 $('nav-shop').addEventListener('click', () => switchMainTab('shop'));
 $('nav-admin').addEventListener('click', () => switchMainTab('admin'));
+$('nav-study').addEventListener('click', () => switchMainTab('study'));
 
 // ==================== CHARACTER & ARENA (PvE) ====================
 
@@ -157,6 +164,7 @@ function renderCharacter() {
 
   $('header-user').textContent = `${u.username} • Рів. ${u.level} • ${u.gold} зол. (${u.role})`;
   $('nav-admin').classList.toggle('hidden', u.role !== 'admin');
+  $('nav-study').classList.toggle('hidden', !u.linked || u.role === 'admin');
 
   $('char-name').textContent = u.username;
   $('char-level').textContent = `Рівень ${u.level}`;
@@ -819,7 +827,9 @@ function renderAdminUsers() {
   state.adminUsers.forEach((u) => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><strong>${escapeHtml(u.username)}</strong></td>
+      <td><strong>${escapeHtml(u.username)}</strong>${
+        u.realName ? `<br/><span class="muted">${escapeHtml(u.realName)}${u.className ? `, ${escapeHtml(u.className)}` : ''}</span>` : ''
+      }</td>
       <td><span class="badge">${u.role}</span></td>
       <td>Рів. ${u.level}<br/><span class="muted">${u.hp}/${u.maxHp} HP</span></td>
       <td>${u.gold}</td>
@@ -1127,6 +1137,71 @@ $('create-item-form').addEventListener('submit', async (e) => {
   }
 });
 
+// ==================== STUDY (нагороди за навчання) ====================
+
+const KIND_LABELS = { test: 'тест', map: 'контурна карта' };
+
+function renderStudy() {
+  const data = state.study;
+  const tbody = $('study-tbody');
+  tbody.innerHTML = '';
+  if (!data) return;
+  $('study-hint').textContent =
+    `Нагорода нараховується за кожне перевірене завдання з оцінкою від ${data.minMark}: ` +
+    'оцінка × 5 золота і оцінка × 10 досвіду. Покращили оцінку — отримаєте різницю.';
+  const total = data.total;
+  $('study-summary').innerHTML = total.gold || total.xp
+    ? `Можна забрати: <span class="badge badge-gold">+${total.gold} золота</span> <span class="badge">+${total.xp} XP</span>`
+    : '<span class="muted">Нових нагород немає. Виконуйте завдання на сайті уроків!</span>';
+  $('btn-claim').disabled = !(total.gold || total.xp);
+  if (!data.items.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="muted">Ще немає перевірених завдань.</td></tr>';
+    return;
+  }
+  data.items.forEach((item) => {
+    const tr = document.createElement('tr');
+    const kind = item.game ? 'гра' : KIND_LABELS[item.kind] || item.kind;
+    let status = '<span class="muted">—</span>';
+    if (item.pending.gold || item.pending.xp) status = '<span class="status-won">Можна забрати</span>';
+    else if (item.claimed) status = '<span class="muted">Отримано</span>';
+    else if (item.mark < data.minMark) status = '<span class="muted">Оцінка замала</span>';
+    tr.innerHTML = `
+      <td><strong>${escapeHtml(item.title)}</strong><br/><span class="muted">${escapeHtml(kind)}</span></td>
+      <td>${Number(item.mark)}</td>
+      <td>${item.reward.gold || item.reward.xp ? `${item.reward.gold} зол. • ${item.reward.xp} XP` : '—'}</td>
+      <td>${status}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadStudy() {
+  try {
+    state.study = await api('/api/study');
+    renderStudy();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+$('btn-claim').addEventListener('click', async () => {
+  $('btn-claim').disabled = true;
+  try {
+    const res = await api('/api/study/claim', { method: 'POST' });
+    state.user = res.user;
+    renderCharacter();
+    showToast(
+      res.gold || res.xp
+        ? `Нагорода за навчання: +${res.gold} золота і +${res.xp} XP${res.leveledUp ? '. Новий рівень!' : ''}`
+        : 'Нових нагород немає'
+    );
+    await loadStudy();
+  } catch (err) {
+    showToast(err.message, true);
+    $('btn-claim').disabled = false;
+  }
+});
+
 // ==================== BOOTSTRAP ====================
 
 async function loadGameState() {
@@ -1149,7 +1224,53 @@ async function enterApp() {
   await loadGameState();
 }
 
+function applyConfig() {
+  const sso = state.config.sso;
+  $('sso-block').classList.toggle('hidden', !sso);
+  $('auth-tabs').classList.toggle('hidden', sso);
+  $('auth-form').classList.toggle('hidden', sso);
+  $('auth-hint').classList.toggle('hidden', sso);
+  $('mongo-link').classList.toggle('hidden', sso);
+  $('site-link').classList.toggle('hidden', !sso);
+  $('sso-login').href = state.config.loginUrl;
+  $('site-link').href = state.config.siteUrl;
+  if (sso) setAuthMode('login');
+}
+
+$('sso-admin-toggle').addEventListener('click', () => {
+  $('auth-form').classList.toggle('hidden');
+});
+
+// Вхід за квитком із сайту уроків: адреса виду …/arena/#sso=<квиток>.
+async function ssoFromHash() {
+  const match = window.location.hash.match(/^#sso=(.+)$/);
+  if (!match) return false;
+  // Прибираємо квиток з адреси й історії браузера одразу.
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  try {
+    const data = await api('/api/auth/sso', {
+      method: 'POST',
+      body: JSON.stringify({ ticket: decodeURIComponent(match[1]) }),
+    });
+    state.token = data.token;
+    state.user = data.user;
+    localStorage.setItem('combats_token', data.token);
+    await enterApp();
+    return true;
+  } catch (err) {
+    showToast(err.message, true);
+    return false;
+  }
+}
+
 async function init() {
+  try {
+    state.config = { ...state.config, ...(await api('/api/auth/config')) };
+  } catch {
+    /* старий сервер без /config — звичайний вхід */
+  }
+  applyConfig();
+  if (await ssoFromHash()) return;
   if (!state.token) return;
   try {
     const data = await api('/api/auth/me');

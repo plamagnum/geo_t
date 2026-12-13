@@ -6,6 +6,8 @@ const routes = [
   { path: "/login", component: () => import("./views/Login.vue"), meta: { guest: true, title: "Вхід" } },
   { path: "/register", component: () => import("./views/Register.vue"), meta: { guest: true, title: "Реєстрація" } },
   { path: "/practice", component: () => import("./views/student/Practice.vue"), meta: { public: true, title: "Контурні карти — тренування" } },
+  // Перехід в арену з квитком для входу (сама арена — за адресою /arena/).
+  { path: "/go/arena", component: () => import("./views/GoArena.vue"), meta: { user: true, title: "Арена" } },
   {
     path: "/student",
     component: () => import("./views/student/Layout.vue"),
@@ -57,7 +59,7 @@ router.beforeEach(async (to) => {
   if (!auth.ready) await loadMe();
   const role = to.matched.find((r) => r.meta.role)?.meta.role;
   if (to.meta.guest && auth.user) return "/";
-  if (role && !auth.user) return { path: "/login", query: { next: to.fullPath } };
+  if ((role || to.meta.user) && !auth.user) return { path: "/login", query: { next: to.fullPath } };
   if (role && auth.user.role !== role) return "/";
   return true;
 });

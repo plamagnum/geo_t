@@ -1,6 +1,6 @@
 <script setup>
 import { useRouter } from "vue-router";
-import { auth, logout } from "../../store.js";
+import { auth, logout, features } from "../../store.js";
 import Icon from "../../components/Icon.vue";
 
 const router = useRouter();
@@ -17,6 +17,7 @@ async function exit() {
       <RouterLink to="/student" title="Завдання" aria-label="Завдання"><Icon name="list" :size="18" /> <span class="nav-label">Завдання</span></RouterLink>
       <RouterLink to="/student/results" title="Оцінки" aria-label="Оцінки"><Icon name="chart" :size="18" /> <span class="nav-label">Оцінки</span></RouterLink>
       <RouterLink to="/student/notes" title="Нотатки" aria-label="Нотатки"><Icon name="note" :size="18" /> <span class="nav-label">Нотатки</span></RouterLink>
+      <RouterLink v-if="features.arena" to="/go/arena" title="Арена" aria-label="Арена"><Icon name="sword" :size="18" /> <span class="nav-label">Арена</span></RouterLink>
       <RouterLink to="/practice" title="Тренування" aria-label="Тренування"><Icon name="map" :size="18" /> <span class="nav-label">Тренування</span></RouterLink>
     </nav>
     <div class="user">

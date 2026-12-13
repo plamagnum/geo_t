@@ -1,11 +1,13 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { ssoEnabled } = require('../services/geo');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_combats_jwt_key_change_me';
 
 function signToken(user) {
+  // Із входом через сайт уроків — коротший токен: вимкнений учителем учень швидко втратить доступ.
   return jwt.sign({ userId: user._id.toString(), role: user.role }, JWT_SECRET, {
-    expiresIn: '7d',
+    expiresIn: ssoEnabled() ? '12h' : '7d',
   });
 }
 

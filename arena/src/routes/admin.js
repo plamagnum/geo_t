@@ -16,7 +16,8 @@ router.get('/users', async (req, res) => {
   try {
     const users = await User.find().sort({ createdAt: -1 });
     await Promise.all(users.map((u) => u.populateGear()));
-    res.json({ users: users.map((u) => u.toSafeJSON()) });
+    // Адміністратор бачить справжнє ім'я й клас учня (для гравців — лише нікнейм).
+    res.json({ users: users.map((u) => ({ ...u.toSafeJSON(), realName: u.realName || '', className: u.className || '' })) });
   } catch (err) {
     res.status(500).json({ error: 'Не вдалося завантажити користувачів' });
   }

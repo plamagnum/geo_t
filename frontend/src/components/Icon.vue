@@ -50,7 +50,8 @@ const PATHS = {
   chevronRight: "M9 6l6 6-6 6",
   back: "M19 12H5M11 6l-6 6 6 6",
   note: "M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6",
-  pin: "M9 3h6l-1 7 3 3H7l3-3zM12 13v8"
+  pin: "M9 3h6l-1 7 3 3H7l3-3zM12 13v8",
+  sword: "M14.5 3H21v6.5L10 20.5 3.5 14zM5 13l6 6M3 21l3-3M16 8l-6 6"
 };
 </script>
 

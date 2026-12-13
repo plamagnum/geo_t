@@ -721,3 +721,8 @@ code {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+
+/* Вхід через сайт уроків і вкладка «Навчання» */
+.sso-block { display: grid; gap: 12px; margin: 18px 0 8px; text-align: center; }
+.sso-block .btn-ghost { justify-self: center; }
+.study-summary { margin: 10px 0 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

@@ -18,7 +18,11 @@ export const config = {
   // Код реєстрації для першої школи, що створюється автоматично (далі коди керуються в адмінці).
   registrationCode: env.REGISTRATION_CODE || "",
   // Запас часу (с) після завершення таймера, щоб врахувати затримку мережі.
-  timerGraceSeconds: Number(env.TIMER_GRACE_SECONDS || 20)
+  timerGraceSeconds: Number(env.TIMER_GRACE_SECONDS || 20),
+  // Арена (arena/): спільний секрет для входу з сайту й запитів арени до API прогресу.
+  // Порожньо — арену не підключено. ARENA_URL — де її відкривати (за замовчуванням /arena/ на цьому ж домені).
+  arenaSecret: env.ARENA_SHARED_SECRET || "",
+  arenaUrl: env.ARENA_URL || "/arena/"
 };
 
 export const GRADES = [5, 6, 7, 8, 9, 10, 11];

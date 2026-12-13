@@ -39,6 +39,10 @@ const userSchema = new mongoose.Schema(
       enum: ['player', 'admin'],
       default: 'player',
     },
+    // Обліковий запис на сайті уроків (вхід через нього). Ім'я й клас бачить лише адміністратор.
+    geoUserId: { type: String, default: undefined, unique: true, sparse: true },
+    realName: { type: String, default: '' },
+    className: { type: String, default: '' },
     level: { type: Number, default: 1, min: 1 },
     xp: { type: Number, default: 0, min: 0 },
     gold: { type: Number, default: 80, min: 0 },
@@ -144,6 +148,7 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     id: this._id,
     username: this.username,
     role: this.role,
+    linked: Boolean(this.geoUserId),
     level: this.level,
     xp: this.xp,
     nextLevelXp: this.level * 100,

@@ -9,6 +9,7 @@ const gameRoutes = require('./routes/game');
 const shopRoutes = require('./routes/shop');
 const pvpRoutes = require('./routes/pvp');
 const adminRoutes = require('./routes/admin');
+const studyRoutes = require('./routes/study');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -26,6 +27,7 @@ app.use('/api/game', gameRoutes);
 app.use('/api/shop', shopRoutes);
 app.use('/api/pvp', pvpRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/study', studyRoutes);
 
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -37,6 +39,11 @@ function checkProductionSecrets() {
   const missing = ['JWT_SECRET', 'ADMIN_PASSWORD'].filter((name) => !process.env[name]);
   if (missing.length > 0) {
     console.error(`[FATAL] Задайте змінні середовища: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+  const shared = process.env.GEO_SHARED_SECRET || '';
+  if (shared && shared.length < 32) {
+    console.error('[FATAL] GEO_SHARED_SECRET має містити щонайменше 32 символи');
     process.exit(1);
   }
 }

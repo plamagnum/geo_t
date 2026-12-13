@@ -1,8 +1,15 @@
-# Арена (браузерна RPG) — додатковий модуль, поки що з окремим входом.
+# Арена (браузерна RPG) — додатковий модуль. Учні входять в неї з сайту (без окремого пароля)
+# і отримують золото й досвід за оцінки. Відкривається за адресою /arena/ того самого домену.
 # Запуск разом з основним сайтом:
 #   docker compose -f docker-compose.yml -f docker-compose.arena.yml up -d --build
 # Використовує ту саму MongoDB, що й сайт, але окрему базу «arena».
 services:
+  # Сайт видає квитки для входу в арену й відповідає їй на запити про оцінки.
+  backend:
+    environment:
+      ARENA_SHARED_SECRET: ${ARENA_SHARED_SECRET:?задайте ARENA_SHARED_SECRET у файлі .env (openssl rand -hex 32)}
+      ARENA_URL: /arena/
+
   arena:
     build: ./arena
     restart: unless-stopped
@@ -16,7 +23,12 @@ services:
       JWT_SECRET: ${ARENA_JWT_SECRET:?задайте ARENA_JWT_SECRET у файлі .env}
       ADMIN_USERNAME: ${ARENA_ADMIN_LOGIN:-admin}
       ADMIN_PASSWORD: ${ARENA_ADMIN_PASSWORD:?задайте ARENA_ADMIN_PASSWORD у файлі .env}
+      # Вхід через сайт уроків і нагороди за навчання.
+      GEO_SHARED_SECRET: ${ARENA_SHARED_SECRET:?задайте ARENA_SHARED_SECRET у файлі .env (openssl rand -hex 32)}
+      GEO_API_URL: http://backend:3000
+      GEO_LOGIN_URL: /go/arena
+      GEO_SITE_URL: /
       TZ: ${TZ:-Europe/Kyiv}
-    # Лише з цього комп'ютера; назовні арена відкриватиметься через nginx.
+    # Лише з цього комп'ютера (для налагодження); учні відкривають арену через nginx сайту: /arena/.
     ports:
       - "127.0.0.1:${ARENA_PORT:-3100}:3000"

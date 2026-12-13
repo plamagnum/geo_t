@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
-import { auth, logout } from "../../store.js";
+import { auth, logout, features } from "../../store.js";
 import Icon from "../../components/Icon.vue";
 import { subject, SUBJECTS, hasFeature } from "../../lookups.js";
 
@@ -58,6 +58,7 @@ async function exit() {
     </select>
     <span class="spacer" />
     <div class="user">
+      <RouterLink v-if="features.arena" to="/go/arena" class="btn btn-light btn-sm" title="Арена (адміністрування гри)" aria-label="Арена"><Icon name="sword" :size="16" /></RouterLink>
       <RouterLink to="/practice" class="btn btn-light btn-sm" title="Тренування з контурними картами"><Icon name="map" :size="16" /></RouterLink>
       <RouterLink to="/admin/profile" class="btn btn-light btn-sm"><Icon name="user" :size="16" /><span class="name">{{ auth.user.name }}</span></RouterLink>
       <button class="btn btn-light btn-sm btn-icon" type="button" title="Вийти" aria-label="Вийти" @click="exit"><Icon name="logout" :size="18" /></button>

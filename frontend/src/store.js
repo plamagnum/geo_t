@@ -2,6 +2,12 @@ import { reactive } from "vue";
 import { api } from "./api.js";
 
 export const auth = reactive({ user: null, ready: false });
+// Що ввімкнено на сервері: arena — адреса арени або null, якщо її не підключено.
+export const features = reactive({ arena: null });
+export async function loadFeatures() {
+  const res = await fetch("/api/config");
+  if (res.ok) Object.assign(features, await res.json());
+}
 
 export async function loadMe() {
   try {

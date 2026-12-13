@@ -9,6 +9,8 @@ import authRoutes from "./routes/auth.js";
 import studentRoutes from "./routes/student.js";
 import adminRoutes from "./routes/admin/index.js";
 import { subjects } from "./services/subjects.js";
+import { arenaRoutes, internalArenaRoutes } from "./routes/arena.js";
+import { arenaEnabled } from "./services/arena.js";
 
 export function createApp() {
   const app = express();
@@ -40,6 +42,12 @@ export function createApp() {
   app.get("/api/subjects", (req, res) => {
     res.json({ subjects: subjects().map(({ key, title, short, color, features, order }) => ({ key, title, short, color, features, order })) });
   });
+  // Що ввімкнено на сервері (для інтерфейсу).
+  app.get("/api/config", (req, res) => {
+    res.json({ arena: arenaEnabled() ? config.arenaUrl : null });
+  });
+  app.use("/api/internal/arena", internalArenaRoutes);
+  app.use("/api/arena", arenaRoutes);
   app.use("/api/auth", authRoutes);
   app.use("/api/student", requireRole("student"), studentRoutes);
   app.use("/api/admin", requireRole("admin"), adminRoutes);
