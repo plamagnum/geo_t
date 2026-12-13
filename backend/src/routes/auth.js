@@ -7,7 +7,7 @@ import { publicUser, normalizeCode } from "../services/schools.js";
 import { ah, parse, HttpError } from "../middleware/errors.js";
 import { issueToken, clearToken } from "../middleware/auth.js";
 import { GRADES, normalizeLetter } from "../config.js";
-import { encryptPassword, setUserPassword } from "../services/passwords.js";
+import { rememberPassword, setUserPassword } from "../services/passwords.js";
 
 const router = Router();
 
@@ -46,29 +46,30 @@ router.post("/register", limiter, ah(async (req, res) => {
   const data = parse(registerSchema, req.body);
   const school = await schoolByCode(data.code);
   if (await User.exists({ login: data.login })) throw new HttpError(409, "Такий логін уже зайнятий");
-  const user = await User.create({
+  const user = new User({
     name: data.name,
     login: data.login,
     passwordHash: await bcrypt.hash(data.password, 10),
-    passwordEnc: encryptPassword(data.password),
     role: "student",
     school: school._id,
     grade: data.grade,
     classLetter: data.classLetter,
     lastLoginAt: new Date()
   });
+  await rememberPassword(user, data.password);
+  await user.save();
   issueToken(res, user);
   res.status(201).json({ user: await publicUser(user) });
 }));
 
 router.post("/login", limiter, ah(async (req, res) => {
   const { login, password } = parse(z.object({ login: z.string().trim().toLowerCase(), password: z.string() }), req.body);
-  const user = await User.findOne({ login }).select("+passwordEnc");
+  const user = await User.findOne({ login }).select("+passwordEnc +passwordSealed");
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new HttpError(401, "Невірний логін або пароль");
   if (!user.active) throw new HttpError(403, "Обліковий запис вимкнено. Зверніться до вчителя.");
   user.lastLoginAt = new Date();
-  // Учні, зареєстровані до появи перегляду паролів: зберігаємо копію під час першого входу.
-  if (user.role === "student" && !user.passwordEnc) user.passwordEnc = encryptPassword(password);
+  // Учні, зареєстровані до появи перегляду паролів або до створення сейфа: зберігаємо копію під час входу.
+  await rememberPassword(user, password, { onlyIfMissing: true });
   await user.save();
   issueToken(res, user);
   res.json({ user: await publicUser(user) });

@@ -32,11 +32,20 @@ async function update(s, patch) {
 }
 // Перегляд поточного пароля учня і, за потреби, встановлення нового.
 async function openPassword(s) {
-  password.value = { id: s.id, name: s.name, current: undefined, value: "", shown: false };
+  password.value = { id: s.id, name: s.name, current: undefined, value: "", shown: false, vault: false, stored: false, phrase: "", opening: false };
   try {
-    const { password: current } = await api.get(`/api/admin/students/${s.id}/password`);
-    if (password.value?.id === s.id) password.value.current = current;
+    const { password: current, vault, stored } = await api.get(`/api/admin/students/${s.id}/password`);
+    if (password.value?.id === s.id) Object.assign(password.value, { current, vault, stored });
   } catch (e) { notifyError(e); password.value = null; }
+}
+// Сейф паролів: пароль цього учня відкривається майстер-фразою.
+async function openFromVault() {
+  const p = password.value;
+  p.opening = true;
+  try {
+    const { students } = await api.post("/api/admin/vault/unlock", { phrase: p.phrase, student: p.id });
+    Object.assign(p, { current: students[0]?.password || null, phrase: "", shown: true, vault: false });
+  } catch (e) { notifyError(e); } finally { p.opening = false; }
 }
 async function setPassword() {
   const p = password.value;
@@ -117,11 +126,16 @@ const randomPassword = () => Math.random().toString(36).slice(2, 10);
       <div class="field">
         <span>Поточний пароль</span>
         <p v-if="password.current === undefined" class="muted mb0">Завантаження…</p>
+        <form v-else-if="password.vault && password.stored" class="row password-view" autocomplete="off" @submit.prevent="openFromVault">
+          <input v-model="password.phrase" type="password" required maxlength="200" placeholder="Майстер-фраза сейфа" aria-label="Майстер-фраза сейфа" autocomplete="off">
+          <button class="btn btn-sm" type="submit" :disabled="password.opening || !password.phrase">{{ password.opening ? "Відкриваю…" : "Відкрити" }}</button>
+        </form>
         <div v-else-if="password.current" class="row password-view">
           <input :value="password.shown ? password.current : '•'.repeat(password.current.length)" type="text" readonly aria-label="Поточний пароль" @focus="password.shown && $event.target.select()">
           <button class="btn btn-sm" type="button" @click="password.shown = !password.shown">{{ password.shown ? "Сховати" : "Показати" }}</button>
           <button class="btn btn-sm" type="button" @click="copyPassword">Копіювати</button>
         </div>
+        <p v-else-if="password.vault" class="hint mb0">У сейфі ще немає пароля цього учня. Він з’явиться після наступного входу учня, або задайте новий нижче.</p>
         <p v-else class="hint mb0">Пароль невідомий: учень зареєструвався до появи перегляду паролів і відтоді не входив. Він з’явиться після наступного входу учня — або задайте новий нижче.</p>
       </div>
       <label class="field"><span>Новий пароль (повідомте його учневі)</span>

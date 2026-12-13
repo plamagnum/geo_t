@@ -9,3 +9,4 @@ export { Submission } from "./Submission.js";
 export { ParseJob } from "./ParseJob.js";
 export { Subject } from "./Subject.js";
 export { Note } from "./Note.js";
+export { Vault } from "./Vault.js";

@@ -7,6 +7,7 @@ import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { grade, escapeRegex, objectId } from "./common.js";
 import { schoolNames } from "../../services/schools.js";
 import { setUserPassword, decryptPassword } from "../../services/passwords.js";
+import { vaultConfigured } from "../../services/vault.js";
 
 const router = Router();
 
@@ -73,11 +74,13 @@ router.post("/:id/password", ah(async (req, res) => {
 }));
 
 // Перегляд пароля учня (null — пароль задано до появи цієї можливості і учень ще не входив відтоді).
+// Якщо створено сейф, пароль тут не віддається: його відкриває POST /api/admin/vault/unlock з майстер-фразою.
 router.get("/:id/password", ah(async (req, res) => {
-  const user = await User.findOne({ _id: req.params.id, role: "student" }).select("+passwordEnc");
+  const user = await User.findOne({ _id: req.params.id, role: "student" }).select("+passwordEnc +passwordSealed");
   if (!user) throw notFound("Учня");
   res.set("Cache-Control", "no-store");
-  res.json({ password: decryptPassword(user.passwordEnc) });
+  if (await vaultConfigured()) return res.json({ vault: true, password: null, stored: Boolean(user.passwordSealed) });
+  res.json({ vault: false, password: decryptPassword(user.passwordEnc) });
 }));
 
 router.delete("/:id", ah(async (req, res) => {
