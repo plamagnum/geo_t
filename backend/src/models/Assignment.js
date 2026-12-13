@@ -5,6 +5,8 @@ const assignmentSchema = new mongoose.Schema({
   kind: { type: String, enum: ["test", "map"], required: true },
   test: { type: mongoose.Schema.Types.ObjectId, ref: "Test", default: null },
   mapWork: { type: mongoose.Schema.Types.ObjectId, ref: "MapWork", default: null },
+  // Формат тесту: порожньо — звичайний тест, інакше ключ гри (тека frontend/src/games/<ключ>/).
+  game: { type: String, default: "", match: /^[a-z0-9_-]{0,50}$/ },
   // Предмет береться з тесту (контурні карти — предмет, у якого ввімкнено карти).
   subject: { type: String, default: defaultSubjectKey, index: true, validate: { validator: hasSubject, message: "Невідомий предмет" } },
   title: { type: String, default: "", maxlength: 200 },

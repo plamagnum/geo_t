@@ -2,10 +2,13 @@ import { Question, Submission, Test } from "../models/index.js";
 import { HttpError } from "../middleware/errors.js";
 import { config } from "../config.js";
 import { toMark, shuffle } from "./scoring.js";
-import { initialItem, cleanAnswer, scoreQuestion, questionView } from "./questionTypes.js";
+import { initialItem, cleanAnswer, scoreQuestion, questionView, CHOICE_TYPES } from "./questionTypes.js";
 import { snapshot } from "./visibility.js";
 
 const graceMs = () => config.timerGraceSeconds * 1000;
+
+// Ігри йдуть без таймера тесту: темп задає сама гра.
+const timerFor = (sub, test) => (sub?.game ? { mode: "off", seconds: 0 } : timerOf(test));
 
 export function timerOf(test) {
   const s = test?.settings || {};
@@ -14,13 +17,16 @@ export function timerOf(test) {
   return { mode: "off", seconds: 0 };
 }
 
-export async function startTestAttempt(assignment, student, now = new Date()) {
+// game — ключ гри: до спроби потрапляють лише запитання з вибором відповіді (і позначеною правильною).
+export async function startTestAttempt(assignment, student, now = new Date(), { game = "" } = {}) {
   const test = await Test.findById(assignment.test);
   if (!test) throw new HttpError(404, "Тест не знайдено");
   if (!test.questions.length) throw new HttpError(409, "У тесті ще немає запитань");
 
   const open = await Submission.findOne({ assignment: assignment._id, student: student._id, status: "in_progress" });
-  if (open) {
+  // Учитель змінив формат (тест ↔ гра), поки спроба була відкрита, — стару спробу завершуємо.
+  if (open && (open.game || "") !== game) await finalizeAttempt(open, { now });
+  else if (open) {
     const refreshed = await syncAttempt(open, test, now);
     if (refreshed.status === "in_progress") return refreshed;
   }
@@ -30,11 +36,13 @@ export async function startTestAttempt(assignment, student, now = new Date()) {
   const last = await Submission.findOne({ assignment: assignment._id, student: student._id }).sort({ attempt: -1 }).select("attempt");
 
   const questions = await Question.find({ _id: { $in: test.questions } }).select("options type");
-  const byId = new Map(questions.map((q) => [String(q._id), q]));
+  const playable = (q) => !game || (CHOICE_TYPES.includes(q.type) && q.options.some((o) => o.correct));
+  const byId = new Map(questions.filter(playable).map((q) => [String(q._id), q]));
   let order = test.questions.filter((id) => byId.has(String(id)));
-  if (test.settings.shuffleQuestions) order = shuffle(order);
-  const items = order.map((id) => initialItem(byId.get(String(id)), test.settings.shuffleOptions));
-  const timer = timerOf(test);
+  if (game && !order.length) throw new HttpError(409, "У тесті немає запитань з вибором відповіді — для гри вони потрібні");
+  if (test.settings.shuffleQuestions || game) order = shuffle(order);
+  const items = order.map((id) => initialItem(byId.get(String(id)), test.settings.shuffleOptions || Boolean(game)));
+  const timer = timerFor({ game }, test);
   return Submission.create({
     assignment: assignment._id,
     kind: "test",
@@ -44,6 +52,8 @@ export async function startTestAttempt(assignment, student, now = new Date()) {
     deadlineAt: timer.mode === "total" ? new Date(now.getTime() + timer.seconds * 1000) : null,
     cursor: 0,
     cursorStartedAt: timer.mode === "perQuestion" ? now : null,
+    game,
+    gameHints: game ? [] : undefined,
     items
   });
 }
@@ -52,7 +62,7 @@ export async function startTestAttempt(assignment, student, now = new Date()) {
 export async function syncAttempt(sub, test, now = new Date()) {
   if (sub.status !== "in_progress") return sub;
   test = test || await Test.findById((await sub.populate("assignment")).assignment.test);
-  const timer = timerOf(test);
+  const timer = timerFor(sub, test);
   if (timer.mode === "total" && sub.deadlineAt && now.getTime() > sub.deadlineAt.getTime() + graceMs()) {
     return finalizeAttempt(sub, { auto: true, now });
   }
@@ -84,7 +94,7 @@ const ANSWER_FIELDS = "options type tests starter";
 export async function saveAnswers(sub, test, answers, now = new Date()) {
   sub = await syncAttempt(sub, test, now);
   if (sub.status !== "in_progress") throw new HttpError(409, "Час вичерпано — тест уже здано");
-  const timer = timerOf(test);
+  const timer = timerFor(sub, test);
   const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } }).select(ANSWER_FIELDS);
   const byId = new Map(questions.map((q) => [String(q._id), q]));
   sub.items.forEach((item, index) => {
@@ -154,7 +164,7 @@ export async function finalizeAttempt(sub, { auto = false, now = new Date() } = 
 
 // Подання спроби для учня: без правильних відповідей, доки тест не здано.
 export async function attemptView(sub, test, now = new Date()) {
-  const timer = timerOf(test);
+  const timer = timerFor(sub, test);
   const finished = sub.status !== "in_progress";
   const reveal = finished && test.settings.showResults === "full";
   const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } });

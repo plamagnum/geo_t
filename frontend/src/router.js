@@ -14,7 +14,9 @@ const routes = [
       { path: "", component: () => import("./views/student/Dashboard.vue"), meta: { title: "Мої завдання" } },
       { path: "test/:id", component: () => import("./views/student/TakeTest.vue"), meta: { title: "Тест" } },
       { path: "map/:id", component: () => import("./views/student/MapTask.vue"), meta: { title: "Контурна карта" } },
+      { path: "game/:id", component: () => import("./views/student/PlayGame.vue"), meta: { title: "Гра" } },
       { path: "results", component: () => import("./views/student/Results.vue"), meta: { title: "Мої оцінки" } },
+      { path: "notes", component: () => import("./views/student/Notes.vue"), meta: { title: "Мої нотатки" } },
       { path: "profile", component: () => import("./views/Profile.vue"), meta: { title: "Профіль" } }
     ]
   },

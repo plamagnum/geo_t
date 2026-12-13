@@ -14,6 +14,8 @@ const schema = z.object({
   kind: z.enum(["test", "map"]),
   test: optionalId,
   mapWork: optionalId,
+  // Формат тесту: порожньо — звичайний тест, інакше ключ гри (теки frontend/src/games/).
+  game: z.string().regex(/^[a-z0-9_-]{0,50}$/, "некоректна гра").optional().default(""),
   title: z.string().trim().max(200).optional().default(""),
   note: z.string().max(2000).optional().default(""),
   targets: z.object({
@@ -44,6 +46,7 @@ async function prepare(body) {
     data.mapWork = null;
   } else {
     data.subject = mapSubjectKey();
+    data.game = "";
     if (!(await MapWork.exists({ _id: data.mapWork }))) throw notFound("Контурну карту");
     data.test = null;
   }

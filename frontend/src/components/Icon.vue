@@ -48,7 +48,9 @@ const PATHS = {
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
   chevronLeft: "M15 6l-6 6 6 6",
   chevronRight: "M9 6l6 6-6 6",
-  back: "M19 12H5M11 6l-6 6 6 6"
+  back: "M19 12H5M11 6l-6 6 6 6",
+  note: "M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h6",
+  pin: "M9 3h6l-1 7 3 3H7l3-3zM12 13v8"
 };
 </script>
 

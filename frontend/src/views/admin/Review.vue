@@ -6,6 +6,7 @@ import { notify, notifyError } from "../../store.js";
 import { dateTime, duration } from "../../format.js";
 import { MAPS } from "../../outline/maps.js";
 import { classLabel, SUBJECTS } from "../../lookups.js";
+import { gameLabel } from "../../games/index.js";
 import OutlineEditor from "../../components/OutlineEditor.vue";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
@@ -92,7 +93,7 @@ async function remove() {
       </div>
     </div>
     <p class="muted">
-      <b>{{ sub.student?.name }}</b> ({{ classLabel(sub.grade, sub.classLetter) }}<template v-if="sub.schoolName">, {{ sub.schoolName }}</template>, {{ sub.student?.login }}) · {{ SUBJECTS[sub.subject] }}, {{ sub.kind === "test" ? "тест" : "контурна карта" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
+      <b>{{ sub.student?.name }}</b> ({{ classLabel(sub.grade, sub.classLetter) }}<template v-if="sub.schoolName">, {{ sub.schoolName }}</template>, {{ sub.student?.login }}) · {{ SUBJECTS[sub.subject] }}, {{ sub.kind === "map" ? "контурна карта" : sub.game ? `гра ${gameLabel(sub.game)}` : "тест" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
       · здано {{ dateTime(sub.submittedAt) }}<template v-if="sub.assignment?.dueAt"> (термін {{ dateTime(sub.assignment.dueAt) }})</template>
       <template v-if="sub.kind === 'test' && spent !== null"> · витрачено {{ duration(spent) }}</template>
     </p>

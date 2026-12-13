@@ -8,6 +8,8 @@ import { sb3, sampleProject } from "./sb3.js";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../src/config.js";
+import jwt from "jsonwebtoken";
+import { COOKIE } from "../src/middleware/auth.js";
 
 let app;
 let admin;
@@ -582,4 +584,133 @@ test("предмети: стандартні три, «Основи здоров
   assert.equal((await request(app).get("/api/subjects")).body.subjects.length, 3);
   const { agent: student } = await registerStudent(app, "subj.student", 8);
   assert.equal((await student.get("/api/admin/subjects")).status, 403);
+});
+
+test("ігри: тест у форматі гри — лише запитання з вибором, перевірка на сервері, підказки, оцінка", async () => {
+  const mk = (body) => admin.post("/api/admin/questions").send({ subject: "health", ...body });
+  const singles = [];
+  for (const [text, right] of [["Скільки годин сну потрібно підлітку?", "8–10"], ["Скільки разів на день чистити зуби?", "2"], ["Номер екстреної допомоги?", "112"]]) {
+    const q = await mk({ text, options: [{ text: right, correct: true }, { text: "a" }, { text: "b" }, { text: "c" }] });
+    assert.equal(q.status, 201, q.text);
+    singles.push(q.body.question);
+  }
+  const multi = (await mk({ text: "Що належить до здорового харчування?", type: "multiple", options: [{ text: "овочі", correct: true }, { text: "фрукти", correct: true }, { text: "чипси" }] })).body.question;
+  const textQ = (await mk({ text: "Напишіть номер рятувальників", accepted: ["101"] })).body.question;
+  const test1 = await admin.post("/api/admin/tests").send({ title: "Здоров'я: гра", subject: "health", questions: [...singles, multi, textQ].map((q) => q._id), settings: { timerMode: "total", timerMinutes: 1, maxAttempts: 2 } });
+  assert.equal(test1.status, 201, test1.text);
+  const a = await admin.post("/api/admin/assignments").send({ kind: "test", test: test1.body.test._id, game: "millionaire", targets: grades(9) });
+  assert.equal(a.status, 201, a.text);
+  assert.equal(a.body.assignment.game, "millionaire");
+  assert.equal((await admin.post("/api/admin/assignments").send({ kind: "test", test: test1.body.test._id, game: "Bad Game!", targets: grades(9) })).status, 400);
+
+  const { agent: player } = await registerStudent(app, "gamer9", 9);
+  const listed = (await player.get("/api/student/assignments")).body.assignments.find((x) => x.id === a.body.assignment._id);
+  assert.equal(listed.game, "millionaire");
+  assert.equal((await player.post(`/api/student/assignments/${a.body.assignment._id}/start`)).status, 400);
+
+  const started = await player.post(`/api/student/assignments/${a.body.assignment._id}/game`);
+  assert.equal(started.status, 200, started.text);
+  const run = started.body.run;
+  assert.equal(run.game, "millionaire");
+  // Текстове запитання в гру не потрапляє; правильних відповідей у даних немає.
+  assert.equal(run.questions.length, 4);
+  assert.ok(!run.questions.some((q) => q.id === textQ._id));
+  assert.ok(!JSON.stringify(run).includes('"correct":true'));
+  const byId = Object.fromEntries(run.questions.map((q) => [q.id, q]));
+  const rightIndex = (q) => byId[q._id].answers.find((x) => q.options[x.id]?.correct)?.id;
+
+  // Підказки: кожна раз за гру, лише до відповіді.
+  const q1 = singles[0];
+  const fifty = await player.post(`/api/student/games/${run.id}/hint`).send({ question: q1._id, type: "fifty" });
+  assert.equal(fifty.status, 200, fifty.text);
+  assert.equal(fifty.body.hide.length, 2);
+  assert.ok(!fifty.body.hide.includes(0));
+  assert.equal((await player.post(`/api/student/games/${run.id}/hint`).send({ question: singles[1]._id, type: "fifty" })).status, 409);
+  assert.equal((await player.post(`/api/student/games/${run.id}/hint`).send({ question: multi._id, type: "audience" })).status, 409);
+  const audience = await player.post(`/api/student/games/${run.id}/hint`).send({ question: singles[1]._id, type: "audience" });
+  assert.equal(Object.values(audience.body.votes).reduce((s, v) => s + v, 0), 100);
+
+  // Відповіді: дві правильні, одна неправильна, множинна — правильна. Повтор не змінює першу.
+  const ans = (q, selected) => player.post(`/api/student/games/${run.id}/answer`).send({ question: q._id, selected });
+  const r1 = await ans(q1, [0]);
+  assert.equal(r1.status, 200, r1.text);
+  assert.equal(r1.body.correct, true);
+  assert.deepEqual(r1.body.correctIds, [0]);
+  assert.equal((await ans(q1, [1])).body.selected[0], 0);
+  assert.equal((await ans(singles[1], [0])).body.correct, true);
+  assert.equal((await ans(singles[2], [3])).body.correct, false);
+  const rm = await ans(multi, [1, 0]);
+  assert.equal(rm.body.correct, true);
+  assert.equal(rm.body.answered, 4);
+  assert.equal(rm.body.rightAnswers, 3);
+  assert.equal(rightIndex(singles[2]), 0);
+
+  // Повернення до гри показує вже дані відповіді.
+  const resumed = (await player.post(`/api/student/assignments/${a.body.assignment._id}/game`)).body.run;
+  assert.equal(resumed.id, run.id);
+  assert.equal(resumed.questions.find((q) => q.id === q1._id).result.correct, true);
+  assert.deepEqual(resumed.hintsUsed, ["fifty", "audience"]);
+
+  const fin = await player.post(`/api/student/games/${run.id}/finish`);
+  assert.equal(fin.status, 200, fin.text);
+  assert.equal(fin.body.rightAnswers, 3);
+  assert.equal(fin.body.total, 4);
+  assert.equal(fin.body.percent, 75);
+  assert.equal(fin.body.mark, 9);
+  assert.equal(fin.body.attempts, 1);
+  assert.equal((await player.post(`/api/student/games/${run.id}/answer`).send({ question: q1._id, selected: [0] })).status, 409);
+
+  // Учитель бачить роботу як звичайну спробу тесту з позначкою гри.
+  const subs = await admin.get(`/api/admin/submissions?subject=health`);
+  const mine = subs.body.submissions.find((s) => s.id === run.id);
+  assert.equal(mine.game, "millionaire");
+  assert.equal(mine.status, "checked");
+
+  // Друга спроба — нова гра; третьої немає (maxAttempts: 2).
+  const second = await player.post(`/api/student/assignments/${a.body.assignment._id}/game`);
+  assert.notEqual(second.body.run.id, run.id);
+  await player.post(`/api/student/games/${second.body.run.id}/finish`);
+  assert.equal((await player.post(`/api/student/assignments/${a.body.assignment._id}/game`)).status, 409);
+
+  // Чужу гру не відкрити (вхід через cookie, щоб не впертися в обмеження частоти входів).
+  const other = await User.findOne({ login: "home7" });
+  const token = jwt.sign({ sub: String(other._id), role: "student" }, config.jwtSecret);
+  const foreign = await request(app).post(`/api/student/games/${run.id}/finish`).set("Cookie", `${COOKIE}=${token}`);
+  assert.equal(foreign.status, 404);
+});
+
+test("нотатки учня: створення, редагування, закріплення, чужі недоступні", async () => {
+  const [mine, theirs] = await User.find({ role: "student" }).sort({ createdAt: 1 }).limit(2);
+  const as = (user) => {
+    const cookie = `${COOKIE}=${jwt.sign({ sub: String(user._id), role: "student" }, config.jwtSecret)}`;
+    return (method, url) => request(app)[method](url).set("Cookie", cookie);
+  };
+  const me = as(mine);
+  const other = as(theirs);
+
+  assert.equal((await me("post", "/api/student/notes").send({ title: "  " })).status, 400);
+  assert.equal((await me("post", "/api/student/notes").send({ title: "Тема", subject: "astrology" })).status, 400);
+
+  const first = await me("post", "/api/student/notes").send({ title: "Рельєф", content: "Гори й рівнини", subject: "geography" });
+  assert.equal(first.status, 201);
+  const second = await me("post", "/api/student/notes").send({ title: "Сон", content: "8–10 годин", subject: "health" });
+  assert.equal(second.status, 201);
+
+  const pinned = await me("put", `/api/student/notes/${first.body.id}`).send({ title: "Рельєф України", content: "Гори, рівнини", subject: "geography", pinned: true });
+  assert.equal(pinned.status, 200);
+  assert.equal(pinned.body.title, "Рельєф України");
+
+  const list = await me("get", "/api/student/notes");
+  assert.deepEqual(list.body.notes.map((n) => n.title), ["Рельєф України", "Сон"]);
+
+  // Чужі нотатки: не видно в списку, не змінити, не видалити.
+  assert.equal((await other("get", "/api/student/notes")).body.notes.length, 0);
+  assert.equal((await other("put", `/api/student/notes/${first.body.id}`).send({ title: "Злам" })).status, 404);
+  assert.equal((await other("delete", `/api/student/notes/${first.body.id}`)).status, 404);
+  assert.equal((await me("delete", "/api/student/notes/not-an-id")).status, 400);
+  // Учитель не має доступу до учнівських маршрутів.
+  assert.equal((await admin.get("/api/student/notes")).status, 403);
+
+  assert.equal((await me("delete", `/api/student/notes/${second.body.id}`)).status, 200);
+  assert.equal((await me("get", "/api/student/notes")).body.notes.length, 1);
 });

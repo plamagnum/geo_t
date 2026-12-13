@@ -211,3 +211,60 @@ def test_fetcher_handles_gzip():
     finally:
         fetcher.close()
         server.shutdown()
+
+
+VSEOSVITA_PAGE = """
+<html><head><title>Тест: Атмосфера | Всеосвіта</title></head><body>
+<div class="lib-inside-title"><h1>Атмосфера, 6 клас</h1></div>
+<div class="vr-quest" data-id="101" data-quest_type="1">
+  <div class="vr-q-num">1</div>
+  <div class="v-test-questions-title"><p>Яка температура на висоті 5 км, якщо біля поверхні +20<sup>0</sup>?</p><img data-src="/storage/q1.jpg"></div>
+  <div class="v-test-questions-radio-block"><input type="radio" name="q101"><label>-10<sup>0</sup></label></div>
+  <div class="v-test-questions-radio-block"><input type="radio" name="q101" checked><label>-10° С</label></div>
+</div>
+<div class="vr-quest" data-id="102" data-quest_type="2">
+  <div class="vr-q-num">2</div>
+  <div class="v-test-questions-title">Оберіть гази атмосфери</div>
+  <div class="v-test-questions-checkbox-block"><input type="checkbox"><label>N<sub>2</sub></label></div>
+  <div class="v-test-questions-checkbox-block"><input type="checkbox"><label>O<sub>2</sub></label></div>
+  <div class="v-test-questions-checkbox-block"><input type="checkbox"><label><img src="https://cdn.example.org/ar.png"></label></div>
+</div>
+<div class="vr-quest" data-id="103" data-quest_type="5">
+  <div class="v-test-questions-title">Встановіть відповідність</div>
+  <div class="v-test-questions-radio-block"><label>А</label></div>
+  <div class="v-test-questions-radio-block"><label>Б</label></div>
+</div>
+</body></html>
+"""
+
+
+def test_vseosvita_preset():
+    from geoparser.presets import selectors_for
+
+    qs = extract_with_selectors(VSEOSVITA_PAGE, "https://vseosvita.ua/test/atmosfera-101.html", selectors_for("vseosvita", {}))
+    # Тип 5 (відповідність) пропускається.
+    assert [q.text for q in qs] == ["Яка температура на висоті 5 км, якщо біля поверхні +20°?", "Оберіть гази атмосфери"]
+    assert qs[0].image == "https://vseosvita.ua/storage/q1.jpg"
+    assert [o.text for o in qs[0].options] == ["-10°", "-10° С"]
+    # Збережена сторінка результатів: позначений варіант вважається правильним.
+    assert [o.correct for o in qs[0].options] == [False, True]
+    assert qs[0].type == "single" and qs[1].type == "multiple"
+    assert [o.text for o in qs[1].options[:2]] == ["N₂", "O₂"]
+    assert qs[1].options[2].image == "https://cdn.example.org/ar.png"
+
+
+SIMPLE_PAGE = """
+<div class="question"><p class="question-text">2. Найдовша річка України?</p>
+  <ul class="answers"><li>Дунай</li><li class="correct">Дніпро</li><li data-correct="false">Дністер</li></ul></div>
+<div class="question"><p class="question-text">Столиця Австралії:</p>
+  <ul class="answers"><li>Сідней</li><li data-correct="true">Канберра</li></ul></div>
+"""
+
+
+def test_simple_preset():
+    from geoparser.presets import selectors_for
+
+    qs = extract_with_selectors(SIMPLE_PAGE, "https://example.org/t", selectors_for("simple", {}))
+    assert [q.text for q in qs] == ["Найдовша річка України?", "Столиця Австралії:"]
+    assert [o.correct for o in qs[0].options] == [False, True, False]
+    assert [o.correct for o in qs[1].options] == [False, True]

@@ -7,8 +7,12 @@ import { assignmentFilterFor, isAssignmentVisible, snapshot } from "../services/
 import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf } from "../services/attempts.js";
 import { saveDataUrlPng, removeUpload, memoryUpload, saveBuffer, cleanFileName } from "../services/uploads.js";
 import { readProject, analyzeProject, MAX_SB3_BYTES } from "../services/scratch.js";
+import { gameView, answerGame, hintGame, finishGame, GAME_HINTS } from "../services/games.js";
+import notesRoutes from "./notes.js";
 
 const router = Router();
+
+router.use("/notes", notesRoutes);
 
 const summary = (sub) => sub && ({
   id: sub._id,
@@ -48,6 +52,7 @@ router.get("/assignments", ah(async (req, res) => {
         return {
           id: a._id,
           kind: a.kind,
+          game: a.kind === "test" ? a.game || "" : "",
           subject: a.subject,
           title: a.title || source.title,
           note: a.note,
@@ -84,9 +89,40 @@ async function loadOwnSubmission(req) {
 router.post("/assignments/:id/start", ah(async (req, res) => {
   const assignment = await loadVisibleAssignment(req);
   if (assignment.kind !== "test") throw new HttpError(400, "Це не тест");
+  if (assignment.game) throw new HttpError(400, "Це завдання виконується у форматі гри");
   const sub = await startTestAttempt(assignment, req.user);
   const test = await Test.findById(assignment.test);
   res.json({ attempt: await attemptView(sub, test), title: assignment.title || test.title });
+}));
+
+// ---------------------------------------------------------------- Ігри
+// Гра — тест у іншому вигляді (frontend/src/games/<ключ>/). Спроба й оцінка — як у тесті.
+router.post("/assignments/:id/game", ah(async (req, res) => {
+  const assignment = await loadVisibleAssignment(req);
+  if (assignment.kind !== "test" || !assignment.game) throw new HttpError(400, "Це завдання не гра");
+  const sub = await startTestAttempt(assignment, req.user, new Date(), { game: assignment.game });
+  const test = await Test.findById(assignment.test).select("title");
+  res.json({ title: assignment.title || test?.title || "", run: await gameView(sub) });
+}));
+
+async function loadOwnGame(req) {
+  const sub = await loadOwnSubmission(req);
+  if (!sub.game) throw new HttpError(400, "Це не гра");
+  return sub;
+}
+
+router.post("/games/:id/answer", ah(async (req, res) => {
+  const { question, selected } = parse(z.object({ question: z.string().max(40), selected: z.array(z.number().int().min(0)).max(50) }), req.body);
+  res.json(await answerGame(await loadOwnGame(req), question, selected));
+}));
+
+router.post("/games/:id/hint", ah(async (req, res) => {
+  const { question, type } = parse(z.object({ question: z.string().max(40), type: z.enum(GAME_HINTS) }), req.body);
+  res.json(await hintGame(await loadOwnGame(req), question, type));
+}));
+
+router.post("/games/:id/finish", ah(async (req, res) => {
+  res.json(await finishGame(await loadOwnGame(req)));
 }));
 
 async function testFor(sub) {

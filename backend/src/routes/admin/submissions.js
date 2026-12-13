@@ -60,6 +60,7 @@ function filterFrom(query) {
 const row = (s, names = new Map()) => ({
   id: s._id,
   kind: s.kind,
+  game: s.game || "",
   subject: s.subject,
   status: s.status,
   attempt: s.attempt,
@@ -112,7 +113,7 @@ router.get("/export.csv", ah(async (req, res) => {
   const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
   const lines = [["Учень", "Логін", "Школа", "Клас", "Предмет", "Завдання", "Тип", "Спроба", "Статус", "Здано", "Із запізненням", "Бали", "Відсоток", "Оцінка", "Коментар"].join(";")];
   subs.map((s) => row(s, names)).forEach((r) => lines.push([
-    r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? "тест" : "контурна карта", r.attempt,
+    r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : "контурна карта", r.attempt,
     statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment
   ].map(esc).join(";")));
   res.setHeader("Content-Type", "text/csv; charset=utf-8");

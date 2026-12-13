@@ -36,6 +36,9 @@ const submissionSchema = new mongoose.Schema({
   submittedAt: { type: Date, default: null, index: true },
   late: { type: Boolean, default: false },
   autoSubmitted: { type: Boolean, default: false },
+  // Спроба в ігровому форматі: ключ гри та використані підказки (кожна — раз за гру).
+  game: { type: String, default: "" },
+  gameHints: { type: [String], default: undefined },
   // Тест
   items: [itemSchema],
   // Режим «таймер на кожне запитання»: поточне запитання і час його показу.

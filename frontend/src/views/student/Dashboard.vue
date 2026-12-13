@@ -1,5 +1,6 @@
 <script setup>
 import { SUBJECTS, subjectStyle } from "../../lookups.js";
+import { gameLabel } from "../../games/index.js";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
@@ -48,6 +49,8 @@ const counts = computed(() => ({
 async function open(a) {
   if (a.kind === "map") return router.push(`/student/map/${a.id}`);
   const l = last(a);
+  // Гра: виконана — розбір спроби, інакше — гра (таймера немає, підтвердження не потрібне).
+  if (a.game) return router.push(state(a) === "done" && l?.status !== "in_progress" ? `/student/test/${l.id}` : `/student/game/${a.id}`);
   if (l && l.status === "in_progress") return router.push(`/student/test/${l.id}`);
   if (state(a) === "done") return router.push(`/student/test/${l.id}`);
   const text = a.test.timer.mode !== "off" ? `Тест має обмеження часу: ${timerLabel(a.test.timer)}. Таймер почнеться одразу. Почати?` : "Почати тест?";
@@ -74,8 +77,8 @@ function action(a) {
     return "Переглянути";
   }
   if (l?.status === "in_progress") return "Продовжити";
-  if (s === "new") return "Почати тест";
-  if (s === "retry") return "Пройти ще раз";
+  if (s === "new") return a.game ? "Грати" : "Почати тест";
+  if (s === "retry") return a.game ? "Грати ще раз" : "Пройти ще раз";
   return "Результат";
 }
 </script>
@@ -98,7 +101,7 @@ function action(a) {
   <div v-else class="task-list">
     <article v-for="a in filtered" :key="a.id" class="task" :class="[`kind-${a.kind}`, { overdue: isOverdue(a) && state(a) !== 'done' }]">
       <div class="row between">
-        <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "test" ? "Тест" : "Контурна карта" }}</span>
+        <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "Контурна карта" : a.game ? `Гра ${gameLabel(a.game)}` : "Тест" }}</span>
         <StatusBadge v-if="last(a)" :status="last(a).status" :late="last(a).late" />
       </div>
       <h3><span class="subject-badge" :style="subjectStyle(a.subject)">{{ SUBJECTS[a.subject] }}</span> {{ a.title }}</h3>
@@ -107,7 +110,7 @@ function action(a) {
         <span v-if="a.dueAt" :class="{ 'error-text': isOverdue(a) && state(a) !== 'done' }"><Icon name="clock" :size="14" /> до {{ dateTime(a.dueAt) }}</span>
         <template v-if="a.kind === 'test'">
           <span>{{ a.test.questionCount }} {{ plural(a.test.questionCount, "запитання", "запитання", "запитань") }}</span>
-          <span>{{ timerLabel(a.test.timer) }}</span>
+          <span v-if="!a.game">{{ timerLabel(a.test.timer) }}</span>
           <span v-if="a.test.maxAttempts > 1">спроб: {{ a.attempts.length }}/{{ a.test.maxAttempts }}</span>
         </template>
       </div>

@@ -9,6 +9,7 @@ import { MAPS } from "../../outline/maps.js";
 import Modal from "../../components/Modal.vue";
 import TargetPicker from "./TargetPicker.vue";
 import Icon from "../../components/Icon.vue";
+import { GAMES, gameInfo, gameLabel } from "../../games/index.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -45,7 +46,7 @@ onMounted(async () => {
 function edit(a, preset = {}) {
   if (a) {
     editing.value = {
-      _id: a._id, kind: a.kind, test: a.test?._id || null, mapWork: a.mapWork?._id || null, title: a.title, note: a.note,
+      _id: a._id, kind: a.kind, test: a.test?._id || null, mapWork: a.mapWork?._id || null, game: a.game || "", title: a.title, note: a.note,
       targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) },
       availableFrom: toLocalInput(a.availableFrom), dueAt: toLocalInput(a.dueAt), allowLate: a.allowLate, active: a.active
     };
@@ -53,7 +54,7 @@ function edit(a, preset = {}) {
     const week = new Date(Date.now() + 7 * 864e5);
     week.setHours(23, 59, 0, 0);
     editing.value = {
-      kind: preset.mapWork ? "map" : "test", test: preset.test || null, mapWork: preset.mapWork || null, title: "", note: "",
+      kind: preset.mapWork ? "map" : "test", test: preset.test || null, mapWork: preset.mapWork || null, game: "", title: "", note: "",
       targets: { classes: [], students: [] }, availableFrom: "", dueAt: toLocalInput(week), allowLate: true, active: true
     };
     const source = preset.test ? tests.value.find((t) => t._id === preset.test) : mapWorks.value.find((m) => m._id === preset.mapWork);
@@ -123,7 +124,7 @@ const targetLabel = (a) => {
       <tbody>
         <tr v-for="a in list" :key="a._id" class="clickable" :style="{ opacity: a.active ? 1 : .55 }" @click="router.push(`/admin/results?assignment=${a._id}`)">
           <td>
-            <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "test" ? "тест" : "карта" }}</span>
+            <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "карта" : a.game ? gameLabel(a.game) : "тест" }}</span>
             <span v-if="!subject" class="subject-badge" :style="subjectStyle(a.subject)" :title="SUBJECTS[a.subject]">{{ SUBJECT_SHORT[a.subject] }}</span>
             <b> {{ titleOf(a) }}</b>
             <div v-if="a.kind === 'map'" class="muted small">{{ MAPS[a.mapWork?.baseMap]?.title }}</div>
@@ -152,6 +153,13 @@ const targetLabel = (a) => {
       <label v-if="editing.kind === 'test'" class="field"><span>Тест</span>
         <select v-model="editing.test" required><option :value="null" disabled>Оберіть тест…</option><option v-for="t in testOptions" :key="t._id" :value="t._id">{{ !subject ? `[${SUBJECT_SHORT[t.subject || "geography"]}] ` : "" }}{{ t.title }}{{ t.grade ? ` (${t.grade} кл.)` : "" }} — {{ t.questionCount }} зап.</option></select>
         <p v-if="!testOptions.length" class="hint">Спершу <RouterLink to="/admin/tests/new">створіть тест</RouterLink>.</p>
+      </label>
+      <label v-if="editing.kind === 'test'" class="field"><span>Формат</span>
+        <select v-model="editing.game">
+          <option value="">Звичайний тест</option>
+          <option v-for="g in GAMES" :key="g.key" :value="g.key">Гра: {{ g.icon }} {{ g.name }}</option>
+        </select>
+        <p v-if="editing.game" class="hint">{{ gameInfo(editing.game)?.description }} У грі беруть участь лише запитання з вибором відповіді; правильну відповідь учень бачить одразу, таймер тесту не діє. Оцінка й кількість спроб — як у тесті.</p>
       </label>
       <label v-else class="field"><span>Контурна карта</span>
         <select v-model="editing.mapWork" required><option :value="null" disabled>Оберіть практичну роботу…</option><option v-for="m in mapWorks" :key="m._id" :value="m._id">{{ m.title }} — {{ MAPS[m.baseMap]?.title }}</option></select>

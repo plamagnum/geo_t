@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount, watch } from "vue";
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
@@ -67,10 +67,15 @@ async function submit() {
   } catch (e) { notifyError(e); } finally { busy.value = false; }
 }
 
-// Посилання або HTML з «На Урок» — одразу обираємо відповідний шаблон.
+// Посилання або HTML відомого сайту — одразу обираємо відповідний шаблон (ознаки — у PRESETS на сервері).
+const matches = (pattern, value) => {
+  try { return Boolean(pattern && value && new RegExp(pattern, "i").test(value)); } catch { return false; }
+};
 watch(() => [form.urls, form.html], ([urls, html]) => {
-  if (/naurok\.com\.ua/i.test(urls) || /tb-single-q/.test(html)) form.preset = "naurok";
+  const found = presets.value.find((p) => matches(p.match?.url, urls) || matches(p.match?.html, html));
+  if (found) form.preset = found.id;
 });
+const currentPreset = computed(() => presets.value.find((p) => p.id === form.preset));
 
 async function remove(job) {
   if (!window.confirm("Видалити результати цього парсингу?")) return;
@@ -114,15 +119,10 @@ const STATUS = { queued: ["у черзі", "badge-progress"], running: ["вик�
       <label class="check"><input v-model="form.followPagination" type="checkbox"> Переходити на наступні сторінки</label>
       <label v-if="form.followPagination" class="field"><span>Максимум сторінок</span><input v-model.number="form.maxPages" type="number" min="1" max="50"></label>
     </div>
-    <div v-else-if="form.preset === 'naurok'" class="card">
-      <h3>«На Урок»</h3>
-      <p class="small">Вставте посилання на сторінку тесту (<code>naurok.com.ua/test/…</code>) або збережений HTML-код цієї сторінки (Ctrl+U у браузері → скопіювати все). Парсер забирає текст запитань, варіанти й зображення; градуси (<code>3000<sup>0</sup></code>) перетворюються на «°». Назва тесту підставляється автоматично.</p>
-      <p class="small mb0"><b>Правильних відповідей на цих сторінках немає.</b> Після парсингу відкрийте результат і клацніть правильний варіант у кожному запитанні: лічильник покаже, скільки ще лишилося. Імпортуються лише запитання з позначеною відповіддю.</p>
-    </div>
-    <div v-else class="card">
-      <h3>Автовизначення</h3>
-      <p class="small">Шукає групи перемикачів (radio/checkbox) з однаковою назвою і списки після запитань зі знаком «?». Правильні відповіді визначаються за класами <code>correct</code>, <code>right</code>, <code>правильн…</code>, атрибутом <code>data-correct</code> або позначкою <code>checked</code>.</p>
-      <p class="small mb0">Для конкретного сайту краще додати окремий шаблон — надішліть HTML-код сторінки розробнику.</p>
+    <div v-else-if="currentPreset" class="card">
+      <h3>{{ currentPreset.title }}</h3>
+      <p v-if="currentPreset.hint" class="small">{{ currentPreset.hint }}</p>
+      <p v-if="currentPreset.noAnswers" class="small mb0"><b>Правильних відповідей на цих сторінках немає.</b> Після парсингу відкрийте результат і клацніть правильний варіант у кожному запитанні: лічильник покаже, скільки ще лишилося. Імпортуються лише запитання з позначеною відповіддю.</p>
     </div>
   </div>
 

@@ -14,9 +14,10 @@ async function exit() {
   <header class="topbar">
     <RouterLink to="/student" class="brand"><img src="/favicon.svg" alt=""><span>Мої уроки</span></RouterLink>
     <nav aria-label="Розділи">
-      <RouterLink to="/student"><Icon name="list" :size="18" /> Завдання</RouterLink>
-      <RouterLink to="/student/results"><Icon name="chart" :size="18" /> Оцінки</RouterLink>
-      <RouterLink to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink>
+      <RouterLink to="/student" title="Завдання" aria-label="Завдання"><Icon name="list" :size="18" /> <span class="nav-label">Завдання</span></RouterLink>
+      <RouterLink to="/student/results" title="Оцінки" aria-label="Оцінки"><Icon name="chart" :size="18" /> <span class="nav-label">Оцінки</span></RouterLink>
+      <RouterLink to="/student/notes" title="Нотатки" aria-label="Нотатки"><Icon name="note" :size="18" /> <span class="nav-label">Нотатки</span></RouterLink>
+      <RouterLink to="/practice" title="Тренування" aria-label="Тренування"><Icon name="map" :size="18" /> <span class="nav-label">Тренування</span></RouterLink>
     </nav>
     <div class="user">
       <RouterLink to="/student/profile" class="btn btn-light btn-sm" :title="auth.user.name"><Icon name="user" :size="16" /><span class="name">{{ auth.user.name }} · {{ auth.user.grade }}{{ auth.user.classLetter ? `-${auth.user.classLetter}` : "" }}</span></RouterLink>
