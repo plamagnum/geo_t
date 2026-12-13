@@ -1,0 +1,9 @@
+[Unit]
+Description=Резервна копія сайту уроків (MongoDB і файли)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/geo_t
+ExecStart=/opt/geo_t/deploy/backup.sh

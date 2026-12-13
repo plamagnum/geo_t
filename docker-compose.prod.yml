@@ -1,0 +1,46 @@
+# Налаштування для сервера (VPS). Підключаються разом з основним файлом і файлом арени
+# через змінну COMPOSE_FILE у .env (див. DEPLOY.md), тож далі достатньо `docker compose up -d`.
+#
+#  - сайт слухає лише 127.0.0.1: назовні його відкриває nginx сервера з HTTPS;
+#  - готові образи з GitHub (ghcr.io), які збирає CI; `docker compose up -d --build` збере їх на місці;
+#  - обмеження пам'яті (на сервері ще й WordPress) і ротація журналів.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mongo:
+    # Кеш WiredTiger за замовчуванням — половина RAM; на спільному сервері досить 0,5 ГБ.
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
+    mem_limit: 1g
+    logging: *logging
+
+  backend:
+    image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/backend:${IMAGE_TAG:-latest}
+    environment:
+      COOKIE_SECURE: "true"
+      # Перед API два проксі: nginx сервера й nginx контейнера (справжня IP-адреса учня).
+      TRUST_PROXY: "2"
+    mem_limit: 512m
+    logging: *logging
+
+  parser:
+    image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/parser:${IMAGE_TAG:-latest}
+    mem_limit: 384m
+    logging: *logging
+
+  frontend:
+    image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/frontend:${IMAGE_TAG:-latest}
+    # Лише для nginx сервера на цьому ж комп'ютері.
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    mem_limit: 128m
+    logging: *logging
+
+  # Перегляд бази лише на вимогу: docker compose --profile tools up -d mongo-express
+  # (і SSH-тунель: ssh -L 8081:127.0.0.1:8081 сервер).
+  mongo-express:
+    profiles: ["tools"]
+    logging: *logging

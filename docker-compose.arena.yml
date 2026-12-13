@@ -12,7 +12,14 @@ services:
 
   arena:
     build: ./arena
+    image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/arena:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       mongo:
         condition: service_healthy

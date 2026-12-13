@@ -1,0 +1,15 @@
+# /etc/nginx/conf.d/__DOMAIN__.conf — сайт уроків, крок 1: HTTP.
+# Відповідає на перевірку Let's Encrypt і переадресовує всіх на HTTPS.
+# Не зачіпає інші сайти (WordPress) — лише свої імена в server_name.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __DOMAIN__ www.__DOMAIN__;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+    }
+    location / {
+        return 301 https://__DOMAIN__$request_uri;
+    }
+}

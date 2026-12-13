@@ -15,7 +15,7 @@ import { arenaEnabled } from "./services/arena.js";
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", 1);
+  app.set("trust proxy", config.trustProxy);
   app.use(helmet());
   app.use(cookieParser());
   // Звичайні запити — до 1 МБ. Маршрути з більшими тілами (знімок контурної карти, імпорт, парсер)

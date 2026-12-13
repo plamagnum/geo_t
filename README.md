@@ -135,6 +135,10 @@ docker compose up -d --build
 
 Без файлу `docker-compose.arena.yml` (`docker compose up -d`) запускається лише основний сайт, як і раніше: пункту «Арена» в меню немає. Окремо, без сайту, арену можна запустити з теки `arena/` (див. `arena/README.md`): тоді в ній звичайна реєстрація.
 
+### На сервері
+
+Як розгорнути сайт на VPS (AlmaLinux, поруч із WordPress): HTTPS, резервні копії, оновлення, перенесення даних з ноутбука — див. [DEPLOY.md](DEPLOY.md).
+
 ## Розробка без Docker
 
 Потрібні Node.js 22+, Python 3.12+ і запущена MongoDB (наприклад, `docker run -d -p 27017:27017 mongo:7`).
@@ -262,6 +266,9 @@ tools/build-ukraine.mjs   генерує ukraine-data.json (рельєф, обл
 arena/              «Арена» — браузерна RPG (Express + MongoDB, vanilla JS), колишній node_combats
 docker-compose.yml  mongo, backend, parser, frontend (nginx), mongo-express
 docker-compose.arena.yml  сервіс arena (додається до основного файлу)
+docker-compose.prod.yml   налаштування для сервера (порти лише 127.0.0.1, ліміти пам'яті, образи з ghcr.io)
+deploy/             nginx сервера, резервні копії, відновлення, оновлення (див. DEPLOY.md)
+.github/workflows/  CI: тести й образи Docker
 ```
 
 ## Дані карт

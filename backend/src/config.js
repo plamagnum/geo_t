@@ -19,6 +19,9 @@ export const config = {
   registrationCode: env.REGISTRATION_CODE || "",
   // Запас часу (с) після завершення таймера, щоб врахувати затримку мережі.
   timerGraceSeconds: Number(env.TIMER_GRACE_SECONDS || 20),
+  // Скільки проксі стоїть перед API: 1 — лише nginx контейнера (ноутбук), 2 — ще й nginx сервера.
+  // Від цього залежить, чи бачить сервер справжню IP-адресу учня (для обмеження спроб входу).
+  trustProxy: Number(env.TRUST_PROXY || 1),
   // Арена (arena/): спільний секрет для входу з сайту й запитів арени до API прогресу.
   // Порожньо — арену не підключено. ARENA_URL — де її відкривати (за замовчуванням /arena/ на цьому ж домені).
   arenaSecret: env.ARENA_SHARED_SECRET || "",

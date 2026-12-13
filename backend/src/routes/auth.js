@@ -1,7 +1,7 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { User, School } from "../models/index.js";
 import { publicUser, normalizeCode } from "../services/schools.js";
 import { ah, parse, HttpError } from "../middleware/errors.js";
@@ -11,7 +11,20 @@ import { rememberPassword, setUserPassword } from "../services/passwords.js";
 
 const router = Router();
 
-const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Забагато спроб. Спробуйте пізніше." } });
+// Обмеження частоти. Цілий клас заходить зі шкільного Wi-Fi з однієї IP-адреси, тож:
+//  - вхід: рахуються лише невдалі спроби — 10 на пару «IP + логін» (підбір пароля до одного учня)
+//    і 100 на IP (перебір багатьох логінів);
+//  - реєстрація, перевірка коду школи, зміна пароля — 200 запитів на IP.
+const WINDOW = 15 * 60 * 1000;
+const common = { windowMs: WINDOW, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Забагато спроб. Спробуйте пізніше." } };
+const limiter = rateLimit({ ...common, limit: 200 });
+const loginIpLimiter = rateLimit({ ...common, limit: 100, skipSuccessfulRequests: true });
+const loginLimiter = rateLimit({
+  ...common,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${String(req.body?.login || "").trim().toLowerCase().slice(0, 40)}`
+});
 
 const loginField = z.string().trim().toLowerCase().min(3, "логін — щонайменше 3 символи").max(40)
   .regex(/^[a-z0-9._-]+$/, "логін: лише латинські літери, цифри, . _ -");
@@ -62,7 +75,7 @@ router.post("/register", limiter, ah(async (req, res) => {
   res.status(201).json({ user: await publicUser(user) });
 }));
 
-router.post("/login", limiter, ah(async (req, res) => {
+router.post("/login", loginIpLimiter, loginLimiter, ah(async (req, res) => {
   const { login, password } = parse(z.object({ login: z.string().trim().toLowerCase(), password: z.string() }), req.body);
   const user = await User.findOne({ login }).select("+passwordEnc +passwordSealed");
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new HttpError(401, "Невірний логін або пароль");
