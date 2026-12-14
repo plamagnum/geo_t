@@ -32,6 +32,7 @@ const LINKS = [
   { group: "Матеріали" },
   { to: "/admin/questions", icon: "quiz", label: "Запитання" },
   { to: "/admin/tests", icon: "list", label: "Тести" },
+  { to: "/admin/snippets", icon: "code", label: "Код для уроку" },
   { to: "/admin/arena", icon: "sword", label: "Запитання арени", arena: true },
   { to: "/admin/maps", icon: "map", label: "Контурні карти", feature: "maps" },
   { to: "/admin/topics", icon: "folder", label: "Теми" },

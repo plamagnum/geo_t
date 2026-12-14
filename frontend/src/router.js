@@ -7,6 +7,8 @@ const routes = [
   { path: "/register", component: () => import("./views/Register.vue"), meta: { guest: true, title: "Реєстрація" } },
   { path: "/practice", component: () => import("./views/student/Practice.vue"), meta: { public: true, title: "Контурні карти — тренування" } },
   // Перехід в арену з квитком для входу (сама арена — за адресою /arena/).
+  // «Код для уроку» за коротким кодом — лише для тих, хто увійшов.
+  { path: "/c/:code", component: () => import("./views/SnippetView.vue"), meta: { user: true, title: "Код для уроку" } },
   { path: "/go/arena", component: () => import("./views/GoArena.vue"), meta: { user: true, title: "Арена" } },
   {
     path: "/student",
@@ -19,6 +21,7 @@ const routes = [
       { path: "game/:id", component: () => import("./views/student/PlayGame.vue"), meta: { title: "Гра" } },
       { path: "results", component: () => import("./views/student/Results.vue"), meta: { title: "Мої оцінки" } },
       { path: "notes", component: () => import("./views/student/Notes.vue"), meta: { title: "Мої нотатки" } },
+      { path: "code", component: () => import("./views/student/Code.vue"), meta: { title: "Код для уроку" } },
       { path: "profile", component: () => import("./views/Profile.vue"), meta: { title: "Профіль" } }
     ]
   },
@@ -40,6 +43,8 @@ const routes = [
       { path: "subjects", component: () => import("./views/admin/Subjects.vue"), meta: { title: "Предмети" } },
       { path: "students", component: () => import("./views/admin/Students.vue"), meta: { title: "Учні" } },
       { path: "vault", component: () => import("./views/admin/Vault.vue"), meta: { title: "Сейф паролів" } },
+      { path: "snippets", component: () => import("./views/admin/Snippets.vue"), meta: { title: "Код для уроку" } },
+      { path: "snippets/:id", component: () => import("./views/admin/SnippetEdit.vue"), meta: { title: "Код для уроку" } },
       { path: "arena", component: () => import("./views/admin/ArenaQuestions.vue"), meta: { title: "Запитання арени" } },
       { path: "activity", component: () => import("./views/admin/Activity.vue"), meta: { title: "Журнал входів" } },
       { path: "schools", component: () => import("./views/admin/Schools.vue"), meta: { title: "Школи й класи" } },
@@ -72,5 +77,5 @@ router.afterEach((to) => {
 
 window.addEventListener("auth:expired", () => {
   auth.user = null;
-  if (router.currentRoute.value.matched.some((r) => r.meta.role)) router.push({ path: "/login", query: { next: router.currentRoute.value.fullPath } });
+  if (router.currentRoute.value.matched.some((r) => r.meta.role || r.meta.user)) router.push({ path: "/login", query: { next: router.currentRoute.value.fullPath } });
 });

@@ -7,9 +7,9 @@ export function clientOf(req) {
 }
 
 // Запис у журнал. Помилка запису не повинна ламати дію учня, тож лише логуємо її.
-export function logActivity(req, action, { user = req.user, login = "", assignment = null, submission = null, title = "" } = {}) {
+export function logActivity(req, action, { user = req.user, login = "", assignment = null, submission = null, snippet = null, title = "" } = {}) {
   const { ip, ua } = clientOf(req);
-  return Activity.create({ user: user?._id || user || null, login: String(login).slice(0, 40), action, assignment: assignment?._id || assignment || null, submission: submission?._id || submission || null, title: String(title || "").slice(0, 200), ip, ua })
+  return Activity.create({ user: user?._id || user || null, login: String(login).slice(0, 40), action, assignment: assignment?._id || assignment || null, submission: submission?._id || submission || null, snippet: snippet?._id || snippet || null, title: String(title || "").slice(0, 200), ip, ua })
     .catch((err) => console.error("Журнал дій:", err.message));
 }
 

@@ -16,6 +16,7 @@ import scratch from "./scratch.js";
 import subjects from "./subjects.js";
 import arenaQuestions from "./arenaQuestions.js";
 import activity from "./activity.js";
+import snippets from "./snippets.js";
 
 const router = Router();
 
@@ -33,6 +34,7 @@ router.use("/scratch", scratch);
 router.use("/subjects", subjects);
 router.use("/arena-questions", arenaQuestions);
 router.use("/activity", activity);
+router.use("/snippets", snippets);
 
 router.post("/uploads", imageUpload.single("file"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Файл не отримано" });

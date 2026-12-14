@@ -3,11 +3,12 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import mongoose from "mongoose";
 import { config } from "./config.js";
-import { loadUser, requireRole } from "./middleware/auth.js";
+import { loadUser, requireRole, requireUser } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errors.js";
 import authRoutes from "./routes/auth.js";
 import studentRoutes from "./routes/student.js";
 import adminRoutes from "./routes/admin/index.js";
+import snippetRoutes from "./routes/snippets.js";
 import { subjects } from "./services/subjects.js";
 import { arenaRoutes, internalArenaRoutes } from "./routes/arena.js";
 import { arenaEnabled } from "./services/arena.js";
@@ -24,7 +25,8 @@ export function createApp() {
   const BIG_BODY = [
     /^\/api\/student\/assignments\/[^/]+\/map(\/submit)?$/,
     /^\/api\/admin\/questions\/import$/,
-    /^\/api\/admin\/parser\/jobs(\/[^/]+\/import)?$/
+    /^\/api\/admin\/parser\/jobs(\/[^/]+\/import)?$/,
+    /^\/api\/admin\/snippets(\/[^/]+)?$/
   ];
   app.use((req, res, next) => (BIG_BODY.some((re) => re.test(req.path)) ? next() : smallJson(req, res, next)));
 
@@ -50,6 +52,7 @@ export function createApp() {
   app.use("/api/arena", arenaRoutes);
   app.use("/api/auth", authRoutes);
   app.use("/api/student", requireRole("student"), studentRoutes);
+  app.use("/api/snippets", requireUser, snippetRoutes);
   app.use("/api/admin", requireRole("admin"), adminRoutes);
   app.use("/api", (req, res) => res.status(404).json({ error: "Не знайдено" }));
   app.use(errorHandler);

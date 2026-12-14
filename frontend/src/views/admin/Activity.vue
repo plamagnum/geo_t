@@ -20,7 +20,8 @@ const ACTIONS = {
   game_start: "почав гру",
   game_finish: "завершив гру",
   map_submit: "здав карту",
-  arena: "перейшов в арену"
+  arena: "перейшов в арену",
+  snippet: "відкрив код"
 };
 const BAD = new Set(["login_failed"]);
 

@@ -393,6 +393,7 @@ input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospa
 .code-editor .cm-editor { max-height: 60vh; }
 .code-editor .cm-editor.cm-focused { outline: none; }
 .code-editor .cm-error-line { background: #fde4e1; }
+.code-editor .cm-added-line { background: #e3f7e6; box-shadow: inset 3px 0 0 #2f9e44; }
 .code-editor-fallback { margin: 0; padding: 6px 10px 6px 42px; font: 15px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow-x: auto; min-height: 6em; }
 .program { display: grid; gap: 10px; }
 .program-bar { min-height: 24px; }
@@ -435,3 +436,41 @@ input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospa
 .no-copy :is(input, textarea, select, [contenteditable="true"], .cm-content) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .no-copy img { -webkit-user-drag: none; }
 @media print { .no-copy { visibility: hidden; } }
+
+/* Код для уроку */
+.pre-line { white-space: pre-line; }
+.snippet-page h1 { margin: 0 0 4px; font-size: 1.45rem; }
+.snippet-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .08em; color: var(--text); }
+.snippet-desc { margin: 12px 0 0; }
+.snippet-steps { display: flex; gap: 6px; margin: 14px 0; overflow-x: auto; padding-bottom: 4px; }
+.snippet-step { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font: inherit; cursor: pointer; }
+.snippet-step.active { border-color: var(--accent); background: var(--accent-light); color: var(--accent-dark); font-weight: 700; }
+.snippet-step.closed { opacity: .65; border-style: dashed; }
+.snippet-step-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #eef2ef; font-size: .8rem; font-weight: 700; }
+.snippet-step.active .snippet-step-n { background: var(--accent); color: #fff; }
+.snippet-teacher { margin-bottom: 14px; }
+.snippet-body { display: grid; gap: 10px; }
+.snippet-note { margin: 0; padding: 10px 12px; border-left: 4px solid var(--accent); border-radius: 8px; background: var(--accent-light); }
+.snippet-files-bar, .snippet-file-bar { gap: 8px; }
+.snippet-files { display: flex; flex-wrap: wrap; gap: 4px; }
+.snippet-file { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px 8px 0 0; border-bottom-width: 3px; background: #f6f8f7; font: 600 .92rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer; }
+.snippet-file.active { border-bottom-color: var(--accent); background: var(--surface); }
+.snippet-run { margin-top: 4px; }
+.snippet-preview { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.snippet-frame { width: 100%; height: 460px; min-height: 200px; border: 1px solid var(--line); border-radius: 10px; background: #fff; resize: vertical; }
+.snippet-console { max-height: 200px; overflow: auto; }
+.console .console-warn { color: #ffe08a; }
+.snippet-qr { display: grid; grid-template-columns: minmax(200px, 340px) 1fr; gap: 24px; align-items: center; }
+.snippet-qr-img svg { display: block; width: 100%; height: auto; }
+.snippet-qr-code { margin: 6px 0 14px; font: 800 4rem/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .12em; }
+.snippet-qr-link { margin: 6px 0 0; font-size: 1.2rem; font-weight: 700; word-break: break-all; }
+.snippet-code-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.snippet-code-input { width: 9em; font: 700 1.6rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; letter-spacing: .15em; text-transform: uppercase; text-align: center; }
+.snippet-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.snippet-list a { display: flex; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; color: inherit; text-decoration: none; }
+.snippet-list a:hover { border-color: var(--accent); background: var(--accent-light); }
+@media (max-width: 700px) {
+  .snippet-qr { grid-template-columns: 1fr; }
+  .snippet-qr-code { font-size: 3rem; }
+  .snippet-frame { height: 360px; }
+}
