@@ -2,6 +2,7 @@ import { createApp } from "./app.js";
 import { connectDb } from "./db.js";
 import { config } from "./config.js";
 import { ensureAdmin, migrate } from "./seed.js";
+import { startActivityCleanup } from "./services/activity.js";
 import { ensureUploadDirs } from "./services/uploads.js";
 
 if (!config.jwtSecret) {
@@ -27,5 +28,6 @@ for (let attempt = 1; ; attempt += 1) {
 }
 await ensureAdmin();
 await migrate();
+startActivityCleanup();
 const app = createApp();
 app.listen(config.port, () => console.log(`API слухає порт ${config.port}`));

@@ -3,6 +3,7 @@ const StudyReward = require('../models/StudyReward');
 const QuizReward = require('../models/QuizReward');
 const { requireAuth } = require('../middleware/auth');
 const { ssoEnabled, fetchProgress, fetchQuiz, answerQuiz, rewardFor, MIN_MARK } = require('../services/geo');
+const { logEvent } = require('../services/events');
 
 // «Навчання»: нагороди в арені за оцінки на сайті уроків.
 const router = express.Router();
@@ -70,9 +71,12 @@ router.post('/claim', async (req, res) => {
         if (err.code === 11000) continue; // уже нараховано за таку саму чи вищу оцінку
         throw err;
       }
-      gold += Math.max(0, item.reward.gold - (before?.gold || 0));
-      xp += Math.max(0, item.reward.xp - (before?.xp || 0));
+      const addGold = Math.max(0, item.reward.gold - (before?.gold || 0));
+      const addXp = Math.max(0, item.reward.xp - (before?.xp || 0));
+      gold += addGold;
+      xp += addXp;
       count += 1;
+      logEvent(req, req.user, 'study', { gold: addGold, xp: addXp, details: `${item.title} — оцінка ${item.mark}` });
     }
     let leveledUp = false;
     if (gold || xp) {
@@ -121,6 +125,7 @@ router.post('/quiz/:id', async (req, res) => {
     try {
       await QuizReward.create({ geoUser: req.user.geoUserId, question: req.params.id, gold: result.gold });
       gold = result.gold;
+      logEvent(req, req.user, 'quiz', { gold, details: result.text || '' });
     } catch (err) {
       if (err.code !== 11000) return res.status(500).json({ error: 'Не вдалося нарахувати золото', details: err.message });
     }

@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Battle = require('../models/Battle');
 const PvpBattle = require('../models/PvpBattle');
 const { requireAuth } = require('../middleware/auth');
+const { logEvent } = require('../services/events');
 const { ZONES, BLOCK_PAIRS, resolveStrike } = require('../services/combatEngine');
 
 const router = express.Router();
@@ -284,6 +285,7 @@ router.post('/battles/:id/turn', async (req, res) => {
 
         battle.winnerId = challengerWon ? battle.challengerId : battle.opponentId;
         battle.winnerName = challengerWon ? battle.challengerName : battle.opponentName;
+        battle.reward = { xp: xpGain, gold: goldGain };
 
         let leveledUp = false;
         if (winner) {
@@ -310,6 +312,7 @@ router.post('/battles/:id/turn', async (req, res) => {
         challengerUser ? challengerUser.save() : Promise.resolve(),
         opponentUser ? opponentUser.save() : Promise.resolve(),
       ]);
+      if (battle.status === 'finished') logPvp(req, battle, challengerUser, opponentUser);
     }
 
     await battle.save();
@@ -340,6 +343,8 @@ router.post('/battles/:id/flee', async (req, res) => {
 
     const challengerFled = battle.challengerId.toString() === uid;
     battle.status = 'finished';
+    battle.fled = true;
+    battle.reward = { xp: 50, gold: 35 };
     battle.winnerId = challengerFled ? battle.opponentId : battle.challengerId;
     battle.winnerName = challengerFled ? battle.opponentName : battle.challengerName;
     battle.log.push({
@@ -365,6 +370,7 @@ router.post('/battles/:id/flee', async (req, res) => {
       await loser.save();
     }
     await battle.save();
+    logPvp(req, battle, challengerFled ? loser : winner, challengerFled ? winner : loser);
 
     return res.json({
       battle: formatBattleForUser(battle, req.user._id),
@@ -374,5 +380,22 @@ router.post('/battles/:id/flee', async (req, res) => {
     return res.status(500).json({ error: 'Не вдалося здатися в PvP бою' });
   }
 });
+
+// Подія для обох учасників. IP/браузер — лише того, хто зробив останній хід (інший зараз не діяв).
+function logPvp(req, battle, challengerUser, opponentUser) {
+  const actor = String(req.user._id);
+  [[challengerUser, battle.opponentName], [opponentUser, battle.challengerName]].forEach(([user, rival]) => {
+    if (!user) return;
+    const won = !battle.isDraw && String(battle.winnerId) === String(user._id);
+    let result = battle.isDraw ? 'draw' : won ? 'won' : 'lost';
+    if (battle.fled && !won && String(user._id) === actor) result = 'fled';
+    logEvent(String(user._id) === actor ? req : null, user, 'pvp', {
+      result,
+      gold: won ? battle.reward?.gold : 0,
+      xp: won ? battle.reward?.xp : 0,
+      details: rival || '',
+    });
+  });
+}
 
 module.exports = router;

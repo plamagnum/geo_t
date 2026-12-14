@@ -35,6 +35,7 @@ services:
       GEO_API_URL: http://backend:3000
       GEO_LOGIN_URL: /go/arena
       GEO_SITE_URL: /
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
       TZ: ${TZ:-Europe/Kyiv}
     # Лише з цього комп'ютера (для налагодження); учні відкривають арену через nginx сайту: /arena/.
     ports:

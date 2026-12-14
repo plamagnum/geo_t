@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { signToken, requireAuth } = require('../middleware/auth');
+const { logEvent, touchUser } = require('../services/events');
 const { ssoEnabled, verifyTicket, LOGIN_URL, SITE_URL } = require('../services/geo');
 
 const router = express.Router();
@@ -46,8 +47,11 @@ router.post('/sso', async (req, res) => {
     user.role = role;
     user.realName = String(ticket.name || '').slice(0, 120);
     user.className = ticket.grade ? `${ticket.grade}${ticket.classLetter ? `-${ticket.classLetter}` : ''}` : '';
+    const isNew = user.isNew;
     await user.save();
     await user.populateGear();
+    logEvent(req, user, isNew ? 'register' : 'sso', { details: user.className ? `${user.realName}, ${user.className}` : user.realName });
+    touchUser(req, user, true);
     return res.json({ token: signToken(user), user: user.toSafeJSON() });
   } catch (err) {
     return res.status(500).json({ error: 'Помилка входу', details: err.message });
@@ -86,6 +90,8 @@ router.post('/register', async (req, res) => {
     await user.populateGear();
 
     const token = signToken(user);
+    logEvent(req, user, 'register');
+    touchUser(req, user, true);
     return res.status(201).json({ token, user: user.toSafeJSON() });
   } catch (err) {
     return res.status(500).json({ error: 'Помилка реєстрації', details: err.message });
@@ -114,6 +120,8 @@ router.post('/login', async (req, res) => {
 
     await user.populateGear();
     const token = signToken(user);
+    logEvent(req, user, 'login');
+    touchUser(req, user, true);
     return res.json({ token, user: user.toSafeJSON() });
   } catch (err) {
     return res.status(500).json({ error: 'Помилка входу', details: err.message });

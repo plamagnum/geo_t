@@ -5,10 +5,23 @@ const Bot = require('../models/Bot');
 const Item = require('../models/Item');
 const Battle = require('../models/Battle');
 const PvpBattle = require('../models/PvpBattle');
+const ArenaEvent = require('../models/ArenaEvent');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { logEvent } = require('../services/events');
+const stats = require('./stats');
 
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
+router.use('/stats', stats);
+
+// Що змінив адміністратор (для журналу гравця). IP адміністратора в подію гравця не пишемо.
+const TRACKED = { gold: 'золото', level: 'рівень', xp: 'досвід', freeStats: 'вільні очки', wins: 'перемоги', losses: 'поразки' };
+const snapshotOf = (user) => Object.fromEntries(Object.keys(TRACKED).map((k) => [k, user[k]]));
+function logAdminChange(req, user, before) {
+  const changes = Object.entries(TRACKED).filter(([k]) => before[k] !== user[k]).map(([k, label]) => `${label} ${before[k]} → ${user[k]}`);
+  if (!changes.length) return;
+  logEvent(null, user, 'admin', { gold: user.gold - before.gold, xp: user.xp - before.xp, details: `${req.user.username}: ${changes.join(', ')}` });
+}
 
 // ==================== CRUD КОРИСТУВАЧІВ / ПЕРСОНАЖІВ ====================
 
@@ -83,6 +96,7 @@ router.put('/users/:id', async (req, res) => {
       }
     }
 
+    const before = snapshotOf(user);
     if (req.body.password && String(req.body.password).length >= 4) {
       user.passwordHash = await bcrypt.hash(String(req.body.password), 10);
     }
@@ -108,6 +122,7 @@ router.put('/users/:id', async (req, res) => {
 
     user.recalcVitals(req.body.fullHeal !== false);
     await user.save();
+    logAdminChange(req, user, before);
 
     return res.json({ user: user.toSafeJSON() });
   } catch (err) {
@@ -122,6 +137,7 @@ router.post('/users/:id/upgrade', async (req, res) => {
       return res.status(404).json({ error: 'Персонажа не знайдено' });
     }
     await user.populateGear();
+    const before = snapshotOf(user);
 
     const deltas = {
       strength: Number(req.body.strength) || 0,
@@ -143,6 +159,7 @@ router.post('/users/:id/upgrade', async (req, res) => {
 
     user.recalcVitals(req.body.fullHeal !== false);
     await user.save();
+    logAdminChange(req, user, before);
 
     return res.json({ user: user.toSafeJSON() });
   } catch (err) {
@@ -162,6 +179,7 @@ router.delete('/users/:id', async (req, res) => {
     await Promise.all([
       Battle.deleteMany({ playerId: deleted._id }),
       PvpBattle.deleteMany({ $or: [{ challengerId: deleted._id }, { opponentId: deleted._id }] }),
+      ArenaEvent.deleteMany({ user: deleted._id }),
     ]);
     return res.json({ ok: true, deletedId: req.params.id });
   } catch (err) {

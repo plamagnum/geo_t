@@ -19,6 +19,14 @@ const itemSchema = new mongoose.Schema({
   points: Number
 }, { _id: false });
 
+const clientSchema = new mongoose.Schema({
+  ip: { type: String, default: "" },
+  ua: { type: String, default: "" },
+  firstAt: { type: Date, default: Date.now },
+  lastAt: { type: Date, default: Date.now },
+  hits: { type: Number, default: 1 }
+}, { _id: false });
+
 const submissionSchema = new mongoose.Schema({
   assignment: { type: mongoose.Schema.Types.ObjectId, ref: "Assignment", required: true, index: true },
   kind: { type: String, enum: ["test", "map"], required: true, index: true },
@@ -53,7 +61,10 @@ const submissionSchema = new mongoose.Schema({
   mapImage: { type: String, default: "" },
   comment: { type: String, default: "", maxlength: 3000 },
   checkedAt: { type: Date, default: null },
-  checkedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null }
+  checkedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  // З яких пристроїв виконувалася робота: IP-адреса, браузер (user-agent), перший і останній запит.
+  // Кілька різних пристроїв під час одного тесту — привід придивитися. Очищується через LOG_RETENTION_DAYS.
+  clients: { type: [clientSchema], default: undefined }
 }, { timestamps: true });
 
 submissionSchema.index({ assignment: 1, student: 1, attempt: 1 }, { unique: true });

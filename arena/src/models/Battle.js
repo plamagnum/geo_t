@@ -41,6 +41,8 @@ const battleSchema = new mongoose.Schema(
     botHp: { type: Number, required: true },
     botMaxHp: { type: Number, required: true },
     log: { type: [logEntrySchema], default: [] },
+    // Гравець здався (status — lost).
+    fled: { type: Boolean, default: false },
     reward: {
       xp: { type: Number, default: 0 },
       gold: { type: Number, default: 0 },

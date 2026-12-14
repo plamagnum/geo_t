@@ -4,6 +4,7 @@ import { User } from "../models/index.js";
 import { ah, HttpError, notFound } from "../middleware/errors.js";
 import { arenaEnabled, arenaLink, isArenaSecret, studyProgress } from "../services/arena.js";
 import { nextQuestion, answerQuestion } from "../services/arenaQuiz.js";
+import { logActivity } from "../services/activity.js";
 
 // Для учнів і вчителя: посилання на арену з квитком для входу.
 export const arenaRoutes = Router();
@@ -11,6 +12,7 @@ arenaRoutes.post("/ticket", (req, res, next) => {
   if (!arenaEnabled()) return next(new HttpError(404, "Арену не підключено"));
   if (!req.user) return next(new HttpError(401, "Потрібно увійти"));
   res.set("Cache-Control", "no-store");
+  logActivity(req, "arena");
   res.json({ url: arenaLink(req.user) });
 });
 

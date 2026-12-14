@@ -3,6 +3,7 @@ const Bot = require('../models/Bot');
 const Battle = require('../models/Battle');
 const PvpBattle = require('../models/PvpBattle');
 const { requireAuth } = require('../middleware/auth');
+const { logEvent } = require('../services/events');
 const {
   ZONES,
   BLOCK_PAIRS,
@@ -238,6 +239,9 @@ router.post('/battles/:id/turn', async (req, res) => {
 
     await req.user.save();
     await battle.save();
+    if (battle.status !== 'active') {
+      logEvent(req, req.user, 'pve', { result: battle.status, gold: battle.reward?.gold, xp: battle.reward?.xp, details: `${battle.botName} (рів. ${battle.botLevel})` });
+    }
 
     return res.json({ battle, user: req.user.toSafeJSON() });
   } catch (err) {
@@ -258,6 +262,7 @@ router.post('/battles/:id/flee', async (req, res) => {
     }
 
     battle.status = 'lost';
+    battle.fled = true;
     battle.log.push({
       round: battle.round,
       type: 'system',
@@ -266,6 +271,7 @@ router.post('/battles/:id/flee', async (req, res) => {
     req.user.losses += 1;
     await req.user.save();
     await battle.save();
+    logEvent(req, req.user, 'pve', { result: 'fled', details: `${battle.botName} (рів. ${battle.botLevel})` });
 
     return res.json({ battle, user: req.user.toSafeJSON() });
   } catch (err) {

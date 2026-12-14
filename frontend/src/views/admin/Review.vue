@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
 import { dateTime, duration } from "../../format.js";
+import { uaInfo, deviceIcon } from "../../ua.js";
 import { MAPS } from "../../outline/maps.js";
 import { classLabel, SUBJECTS } from "../../lookups.js";
 import { gameLabel } from "../../games/index.js";
@@ -98,6 +99,22 @@ async function remove() {
       <template v-if="sub.kind === 'test' && spent !== null"> · витрачено {{ duration(spent) }}</template>
     </p>
     <div class="row" style="margin-bottom: 12px"><StatusBadge :status="sub.status" :late="sub.late" /><span v-if="sub.autoSubmitted" class="badge">здано автоматично (час вийшов)</span></div>
+    <details v-if="sub.clients?.length" class="card devices" :open="sub.clients.length > 1" style="margin-bottom: 12px">
+      <summary><b>Пристрої:</b> {{ sub.clients.length }}<span v-if="sub.clients.length > 1" class="badge badge-wait" style="margin-left: 6px">⚠ робота виконувалася з кількох пристроїв</span></summary>
+      <table class="table small mt">
+        <thead><tr><th>IP-адреса</th><th>Пристрій</th><th>Перший запит</th><th>Останній</th><th>Запитів</th></tr></thead>
+        <tbody>
+          <tr v-for="(c, i) in sub.clients" :key="i">
+            <td><RouterLink :to="`/admin/activity?ip=${encodeURIComponent(c.ip)}`">{{ c.ip || "—" }}</RouterLink></td>
+            <td :title="c.ua">{{ deviceIcon(c.ua) }} {{ uaInfo(c.ua).label }}</td>
+            <td class="nowrap">{{ dateTime(c.firstAt) }}</td>
+            <td class="nowrap">{{ dateTime(c.lastAt) }}</td>
+            <td>{{ c.hits }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="muted small mb0"><RouterLink :to="`/admin/activity?student=${sub.student?.id}`">Увесь журнал учня →</RouterLink></p>
+    </details>
 
     <div class="outline-layout">
       <div>

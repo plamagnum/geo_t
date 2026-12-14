@@ -88,7 +88,7 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
           <td><b>{{ s.student?.name || "видалений учень" }}</b> <span class="muted small">{{ classLabel(s.grade, s.classLetter) }}<template v-if="schools.length > 1"> · {{ s.schoolName }}</template></span></td>
           <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :style="subjectStyle(s.subject)" :title="SUBJECTS[s.subject]">{{ SUBJECT_SHORT[s.subject] }}</span> {{ s.assignment?.title || "—" }} <span class="muted small">({{ s.kind === "map" ? "карта" : s.game ? gameLabel(s.game) : "тест" }}<template v-if="s.attempt > 1">, спроба {{ s.attempt }}</template>)</span></td>
           <td data-label="Здано" class="nowrap small">{{ dateTime(s.submittedAt) }}</td>
-          <td data-label="Статус"><StatusBadge :status="s.status" :late="s.late" /><span v-if="s.autoSubmitted" class="badge" title="Здано автоматично після завершення часу">авто</span></td>
+          <td data-label="Статус"><StatusBadge :status="s.status" :late="s.late" /><span v-if="s.autoSubmitted" class="badge" title="Здано автоматично після завершення часу">авто</span><span v-if="s.devices > 1" class="badge badge-wait" :title="`Роботу виконували з ${s.devices} пристроїв (IP-адрес: ${s.ips}). Подробиці — у роботі.`">⚠ {{ s.devices }} пристрої</span></td>
           <td data-label="Бали" class="small">{{ s.score !== null ? `${s.score}/${s.maxScore}` : "—" }}</td>
           <td data-label="Оцінка"><MarkBadge :mark="s.mark" /></td>
         </tr>

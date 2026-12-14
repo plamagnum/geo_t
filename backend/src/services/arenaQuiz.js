@@ -72,6 +72,7 @@ export async function answerQuestion(student, questionId, value) {
   const question = await Question.findOne({ _id: questionId, ...arenaFilter(student.grade) }).lean();
   if (!question) return null;
 
+  const text = question.text.slice(0, 150);
   const now = new Date();
   const retryAt = new Date(now.getTime() + RETRY_MINUTES * 60_000);
   const key = { student: student._id, question: question._id };
@@ -89,19 +90,19 @@ export async function answerQuestion(student, questionId, value) {
   }
   if (!reserved) {
     const record = await ArenaAnswer.findOne(key).lean();
-    if (record?.solvedAt) return { status: "solved", gold: record.gold, retryAt: null, explanation: question.explanation || "" };
-    return { status: "wait", gold: 0, retryAt: record?.retryAt || retryAt, explanation: "" };
+    if (record?.solvedAt) return { text, status: "solved", gold: record.gold, retryAt: null, explanation: question.explanation || "" };
+    return { text, status: "wait", gold: 0, retryAt: record?.retryAt || retryAt, explanation: "" };
   }
 
   const item = cleanAnswer(question, value);
   const correct = Boolean(item) && scoreQuestion(question, item).correct;
   if (!correct) {
     await ArenaAnswer.updateOne({ _id: reserved._id }, { $inc: { wrong: 1 } });
-    return { status: "wrong", gold: 0, retryAt, explanation: "" };
+    return { text, status: "wrong", gold: 0, retryAt, explanation: "" };
   }
   const gold = question.arena.gold;
   await ArenaAnswer.updateOne({ _id: reserved._id }, { $set: { solvedAt: now, gold, retryAt: null } });
-  return { status: "correct", gold, retryAt: null, explanation: question.explanation || "" };
+  return { text, status: "correct", gold, retryAt: null, explanation: question.explanation || "" };
 }
 
 // Для вчителя: скільки учнів пробували й розв'язали кожне запитання.

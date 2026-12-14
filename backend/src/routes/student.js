@@ -9,6 +9,7 @@ import { saveDataUrlPng, removeUpload, memoryUpload, saveBuffer, cleanFileName }
 import { readProject, analyzeProject, MAX_SB3_BYTES } from "../services/scratch.js";
 import { gameView, answerGame, hintGame, finishGame, GAME_HINTS } from "../services/games.js";
 import notesRoutes from "./notes.js";
+import { logActivity, touchClient } from "../services/activity.js";
 
 const router = Router();
 
@@ -92,7 +93,12 @@ router.post("/assignments/:id/start", ah(async (req, res) => {
   if (assignment.game) throw new HttpError(400, "Це завдання виконується у форматі гри");
   const sub = await startTestAttempt(assignment, req.user);
   const test = await Test.findById(assignment.test);
-  res.json({ attempt: await attemptView(sub, test), title: assignment.title || test.title });
+  const title = assignment.title || test.title;
+  if (sub.status === "in_progress") {
+    logActivity(req, "test_start", { assignment, submission: sub, title });
+    await touchClient(sub, req);
+  }
+  res.json({ attempt: await attemptView(sub, test), title });
 }));
 
 // ---------------------------------------------------------------- Ігри
@@ -102,6 +108,8 @@ router.post("/assignments/:id/game", ah(async (req, res) => {
   if (assignment.kind !== "test" || !assignment.game) throw new HttpError(400, "Це завдання не гра");
   const sub = await startTestAttempt(assignment, req.user, new Date(), { game: assignment.game });
   const test = await Test.findById(assignment.test).select("title settings.protectText");
+  logActivity(req, "game_start", { assignment, submission: sub, title: assignment.title || test?.title || "" });
+  await touchClient(sub, req);
   res.json({ title: assignment.title || test?.title || "", protectText: test?.settings?.protectText !== false, run: await gameView(sub) });
 }));
 
@@ -113,7 +121,9 @@ async function loadOwnGame(req) {
 
 router.post("/games/:id/answer", ah(async (req, res) => {
   const { question, selected } = parse(z.object({ question: z.string().max(40), selected: z.array(z.number().int().min(0)).max(50) }), req.body);
-  res.json(await answerGame(await loadOwnGame(req), question, selected));
+  const sub = await loadOwnGame(req);
+  await touchClient(sub, req);
+  res.json(await answerGame(sub, question, selected));
 }));
 
 router.post("/games/:id/hint", ah(async (req, res) => {
@@ -122,7 +132,12 @@ router.post("/games/:id/hint", ah(async (req, res) => {
 }));
 
 router.post("/games/:id/finish", ah(async (req, res) => {
-  res.json(await finishGame(await loadOwnGame(req)));
+  const sub = await loadOwnGame(req);
+  const wasOpen = sub.status === "in_progress";
+  await touchClient(sub, req);
+  const result = await finishGame(sub);
+  if (wasOpen) logActivity(req, "game_finish", { assignment: sub.assignment, submission: sub });
+  res.json(result);
 }));
 
 async function testFor(sub) {
@@ -153,6 +168,7 @@ router.put("/attempts/:id/answers", ah(async (req, res) => {
   let sub = await loadOwnSubmission(req);
   const { test } = await testFor(sub);
   const { answers } = parse(answersSchema, req.body);
+  await touchClient(sub, req);
   sub = await saveAnswers(sub, test, answers);
   res.json({ ok: true, status: sub.status });
 }));
@@ -162,6 +178,7 @@ router.post("/attempts/:id/next", ah(async (req, res) => {
   const { test } = await testFor(sub);
   if (timerOf(test).mode !== "perQuestion") throw new HttpError(400, "Цей тест не має таймера на запитання");
   const { question, selected } = parse(z.object({ question: z.string(), selected: answerValue.default([]) }), req.body);
+  await touchClient(sub, req);
   sub = await advanceAttempt(sub, test, question, selected);
   res.json({ attempt: await attemptView(sub, test) });
 }));
@@ -170,6 +187,8 @@ router.post("/attempts/:id/submit", ah(async (req, res) => {
   let sub = await loadOwnSubmission(req);
   const { test } = await testFor(sub);
   if (sub.status === "in_progress") {
+    await touchClient(sub, req);
+    logActivity(req, "test_submit", { assignment: sub.assignment, submission: sub });
     const body = answersSchema.partial().safeParse(req.body);
     if (body.success && body.data.answers) sub = await saveAnswers(sub, test, body.data.answers);
     sub = await finalizeAttempt(sub);
@@ -255,6 +274,7 @@ router.put("/assignments/:id/map", bigJson, ah(async (req, res) => {
   sub.mapObjects = objects;
   sub.markModified("mapObjects");
   await sub.save();
+  await touchClient(sub, req);
   res.json(mapView(assignment, mapWork, sub));
 }));
 
@@ -275,6 +295,8 @@ router.post("/assignments/:id/map/submit", bigJson, ah(async (req, res) => {
   sub.submittedAt = now;
   sub.late = Boolean(assignment.dueAt && now > assignment.dueAt);
   await sub.save();
+  await touchClient(sub, req);
+  logActivity(req, "map_submit", { assignment, submission: sub, title: assignment.title || mapWork?.title || "" });
   res.json(mapView(assignment, mapWork, sub));
 }));
 

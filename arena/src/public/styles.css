@@ -744,3 +744,20 @@ code {
 /* Текст запитання не виділяється й не копіюється (як і на сайті уроків). */
 .no-copy { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .no-copy input { -webkit-user-select: text; user-select: text; }
+
+/* Статистика (адмін-панель) */
+.stats-views { display: flex; flex-wrap: wrap; gap: 6px; }
+.stats-views .btn.active { border-color: var(--gold); color: var(--gold); }
+.stats-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.stat-card { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.stat-card .num { font-size: 22px; font-weight: 700; color: var(--gold); }
+.stat-card .lbl { font-size: 12px; color: var(--muted); }
+.stats-pager { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.stats-link { color: var(--gold); cursor: pointer; text-decoration: underline dotted; background: none; border: 0; padding: 0; font: inherit; }
+.stats-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 16px; }
+.stats-two h3 { margin: 0 0 8px; font-size: 15px; }
+.gold-plus { color: #34d399; font-weight: 600; }
+.gold-minus { color: #f87171; font-weight: 600; }
+.filter-row input, .filter-row select { min-width: 200px; }
+.data-table td.small, .data-table .small { font-size: 12px; }
+#admin-stats-section .filter-row { margin-bottom: 12px; }

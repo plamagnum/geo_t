@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { ssoEnabled } = require('../services/geo');
+const { touchUser } = require('../services/events');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_combats_jwt_key_change_me';
 
@@ -25,6 +26,7 @@ async function requireAuth(req, res, next) {
     }
     await user.populateGear();
     req.user = user;
+    touchUser(req, user);
     return next();
   } catch (err) {
     return res.status(401).json({ error: 'Недійсний або прострочений токен' });

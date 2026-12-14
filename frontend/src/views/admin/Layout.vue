@@ -27,6 +27,7 @@ const LINKS = [
   { to: "/admin/assignments", icon: "send", label: "Видані завдання" },
   { to: "/admin/students", icon: "users", label: "Учні" },
   { to: "/admin/vault", icon: "key", label: "Сейф паролів" },
+  { to: "/admin/activity", icon: "clock", label: "Журнал входів" },
   { to: "/admin/schools", icon: "school", label: "Школи й класи" },
   { group: "Матеріали" },
   { to: "/admin/questions", icon: "quiz", label: "Запитання" },

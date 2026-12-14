@@ -383,6 +383,7 @@
           <button id="admin-tab-users" class="tab-btn active" type="button">Персонажі (CRUD + Покращення)</button>
           <button id="admin-tab-bots" class="tab-btn" type="button">Боти арени (CRUD)</button>
           <button id="admin-tab-items" class="tab-btn" type="button">Магазин / Предмети (CRUD)</button>
+          <button id="admin-tab-stats" class="tab-btn" type="button">📊 Статистика</button>
         </div>
 
         <div id="admin-users-section" class="panel">
@@ -502,6 +503,104 @@
               <tbody id="admin-items-tbody"></tbody>
             </table>
           </div>
+        </div>
+
+        <!-- Статистика: гравці, журнал подій, магазин, IP-адреси -->
+        <div id="admin-stats-section" class="panel hidden">
+          <div class="panel-header">
+            <h2>Статистика арени</h2>
+            <div class="stats-views">
+              <button class="btn btn-ghost btn-sm active" type="button" data-stats-view="players">Гравці</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-stats-view="events">Журнал подій</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-stats-view="shop">Магазин</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-stats-view="ips">IP-адреси</button>
+              <button id="btn-stats-refresh" class="btn btn-ghost btn-sm" type="button" title="Оновити">⟳</button>
+            </div>
+          </div>
+          <div id="stats-summary" class="stats-cards"></div>
+
+          <div id="stats-view-players">
+            <div class="filter-row">
+              <input id="stats-player-search" type="search" placeholder="Пошук: нікнейм, ім'я, клас…" />
+              <select id="stats-player-sort">
+                <option value="earnedTotal">Сортувати: зароблено золота</option>
+                <option value="gold">Золото зараз</option>
+                <option value="level">Рівень</option>
+                <option value="pve">Бої з ботами</option>
+                <option value="pvp">PvP-бої</option>
+                <option value="spent">Витрачено в магазині</option>
+                <option value="lastSeenAt">Остання активність</option>
+                <option value="ips">Кількість IP-адрес</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Гравець</th>
+                    <th>Рів.</th>
+                    <th>Золото</th>
+                    <th>Бої з ботами<br /><span class="muted">пер. / пор. / нічия</span></th>
+                    <th>PvP<br /><span class="muted">пер. / пор. / нічия</span></th>
+                    <th>Зароблено</th>
+                    <th>Магазин</th>
+                    <th>Остання активність</th>
+                  </tr>
+                </thead>
+                <tbody id="stats-players-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="stats-view-events" class="hidden">
+            <div class="filter-row">
+              <select id="stats-event-type">
+                <option value="">Усі події</option>
+                <option value="login,sso,register">Входи</option>
+                <option value="pve">Бої з ботами</option>
+                <option value="pvp">PvP</option>
+                <option value="buy,sell">Покупки й продажі</option>
+                <option value="study,quiz">Нагороди за навчання</option>
+                <option value="admin">Зміни адміністратором</option>
+              </select>
+              <input id="stats-event-ip" type="search" placeholder="IP-адреса" />
+              <button id="stats-event-clear" class="btn btn-ghost btn-sm hidden" type="button">✕ лише гравець</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Час</th><th>Гравець</th><th>Подія</th><th>Золото</th><th>IP-адреса</th><th>Пристрій</th></tr></thead>
+                <tbody id="stats-events-tbody"></tbody>
+              </table>
+            </div>
+            <div class="stats-pager">
+              <button id="stats-events-prev" class="btn btn-ghost btn-sm" type="button">←</button>
+              <span id="stats-events-page" class="muted"></span>
+              <button id="stats-events-next" class="btn btn-ghost btn-sm" type="button">→</button>
+            </div>
+          </div>
+
+          <div id="stats-view-shop" class="hidden">
+            <p class="muted">Покупки й продажі рахуються з моменту появи журналу подій. «Є зараз» — у скількох гравців предмет в інвентарі.</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Предмет</th><th>Ціна</th><th>Куплено</th><th>Покупців</th><th>Витрачено золота</th><th>Продано</th><th>Є зараз</th></tr></thead>
+                <tbody id="stats-shop-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="stats-view-ips" class="hidden">
+            <p class="muted">Зі шкільної мережі всі виходять з однієї IP-адреси — це нормально. Звертайте увагу на домашні адреси, з яких заходять кілька різних гравців.</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>IP-адреса</th><th>Гравці</th><th>Подій</th><th>Пристроїв</th><th>Остання активність</th></tr></thead>
+                <tbody id="stats-ips-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="stats-view-player" class="hidden"></div>
+          <p id="stats-retention" class="muted"></p>
         </div>
       </section>
     </main>

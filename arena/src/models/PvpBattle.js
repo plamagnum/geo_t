@@ -78,6 +78,12 @@ const pvpBattleSchema = new mongoose.Schema(
     },
     winnerName: { type: String, default: null },
     isDraw: { type: Boolean, default: false },
+    // Хтось здався; нагорода переможцю.
+    fled: { type: Boolean, default: false },
+    reward: {
+      xp: { type: Number, default: 0 },
+      gold: { type: Number, default: 0 },
+    },
     log: { type: [logEntrySchema], default: [] },
   },
   { timestamps: true }

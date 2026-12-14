@@ -11,3 +11,4 @@ export { Subject } from "./Subject.js";
 export { Note } from "./Note.js";
 export { Vault } from "./Vault.js";
 export { ArenaAnswer } from "./ArenaAnswer.js";
+export { Activity, ACTIVITY_ACTIONS } from "./Activity.js";

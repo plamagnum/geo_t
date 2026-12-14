@@ -8,6 +8,7 @@ import { ah, parse, HttpError } from "../middleware/errors.js";
 import { issueToken, clearToken } from "../middleware/auth.js";
 import { GRADES, normalizeLetter } from "../config.js";
 import { rememberPassword, setUserPassword } from "../services/passwords.js";
+import { logActivity } from "../services/activity.js";
 
 const router = Router();
 
@@ -72,23 +73,32 @@ router.post("/register", limiter, ah(async (req, res) => {
   await rememberPassword(user, data.password);
   await user.save();
   issueToken(res, user);
+  logActivity(req, "register", { user });
   res.status(201).json({ user: await publicUser(user) });
 }));
 
 router.post("/login", loginIpLimiter, loginLimiter, ah(async (req, res) => {
   const { login, password } = parse(z.object({ login: z.string().trim().toLowerCase(), password: z.string() }), req.body);
   const user = await User.findOne({ login }).select("+passwordEnc +passwordSealed");
-  if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new HttpError(401, "Невірний логін або пароль");
-  if (!user.active) throw new HttpError(403, "Обліковий запис вимкнено. Зверніться до вчителя.");
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    logActivity(req, "login_failed", { user, login });
+    throw new HttpError(401, "Невірний логін або пароль");
+  }
+  if (!user.active) {
+    logActivity(req, "login_failed", { user, login, title: "обліковий запис вимкнено" });
+    throw new HttpError(403, "Обліковий запис вимкнено. Зверніться до вчителя.");
+  }
   user.lastLoginAt = new Date();
   // Учні, зареєстровані до появи перегляду паролів або до створення сейфа: зберігаємо копію під час входу.
   await rememberPassword(user, password, { onlyIfMissing: true });
   await user.save();
   issueToken(res, user);
+  logActivity(req, "login", { user });
   res.json({ user: await publicUser(user) });
 }));
 
 router.post("/logout", (req, res) => {
+  if (req.user) logActivity(req, "logout");
   clearToken(res);
   res.json({ ok: true });
 });
@@ -103,6 +113,7 @@ router.post("/password", limiter, ah(async (req, res) => {
   if (!(await bcrypt.compare(current, req.user.passwordHash))) throw new HttpError(400, "Поточний пароль невірний");
   await setUserPassword(req.user, next);
   await req.user.save();
+  logActivity(req, "password");
   res.json({ ok: true });
 }));
 

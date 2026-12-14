@@ -786,15 +786,17 @@ $('btn-pvp-back').addEventListener('click', async () => {
 // ==================== ADMIN PANEL (CRUD + UPGRADES) ====================
 
 function switchAdminSubtab(sub) {
-  ['users', 'bots', 'items'].forEach((s) => {
+  ['users', 'bots', 'items', 'stats'].forEach((s) => {
     $(`admin-tab-${s}`).classList.toggle('active', s === sub);
     $(`admin-${s}-section`).classList.toggle('hidden', s !== sub);
   });
+  if (sub === 'stats') loadStats();
 }
 
 $('admin-tab-users').addEventListener('click', () => switchAdminSubtab('users'));
 $('admin-tab-bots').addEventListener('click', () => switchAdminSubtab('bots'));
 $('admin-tab-items').addEventListener('click', () => switchAdminSubtab('items'));
+$('admin-tab-stats').addEventListener('click', () => switchAdminSubtab('stats'));
 
 $('btn-toggle-create-user').addEventListener('click', () => {
   $('create-user-form').classList.toggle('hidden');
@@ -1348,6 +1350,266 @@ function selectionInNoCopy() {
 ['contextmenu', 'dragstart', 'selectstart'].forEach((type) => document.addEventListener(type, (e) => {
   if (inNoCopy(e.target)) e.preventDefault();
 }, true));
+
+// ==================== СТАТИСТИКА (адмін) ====================
+
+const statsState = { view: 'players', players: [], summary: null, events: { page: 1, user: '', userName: '' }, retention: 180 };
+
+// Короткий опис браузера з user-agent: «Chrome 131 · Android (телефон)».
+function uaLabel(ua) {
+  const s = String(ua || '');
+  if (!s) return '—';
+  const browsers = [[/EdgA?\/(\d+)/, 'Edge'], [/OPR\/(\d+)/, 'Opera'], [/YaBrowser\/(\d+)/, 'Яндекс'], [/SamsungBrowser\/(\d+)/, 'Samsung Internet'],
+    [/Firefox\/(\d+)/, 'Firefox'], [/FxiOS\/(\d+)/, 'Firefox'], [/CriOS\/(\d+)/, 'Chrome'], [/Chrome\/(\d+)/, 'Chrome'], [/Version\/(\d+)[\d.]* .*Safari\//, 'Safari']];
+  let browser = 'браузер';
+  for (const [re, name] of browsers) {
+    const m = s.match(re);
+    if (m) { browser = `${name} ${m[1]}`; break; }
+  }
+  let os = '';
+  if (/Windows NT/.test(s)) os = 'Windows';
+  else if (/Android (\d+)/.test(s)) os = `Android ${s.match(/Android (\d+)/)[1]}`;
+  else if (/iPhone|iPad|iPod/.test(s)) os = 'iOS';
+  else if (/CrOS/.test(s)) os = 'ChromeOS';
+  else if (/Mac OS X/.test(s)) os = 'macOS';
+  else if (/Linux/.test(s)) os = 'Linux';
+  const mobile = /Mobi|iPhone|Android/.test(s);
+  return `${mobile ? '📱' : '💻'} ${browser}${os ? ` · ${os}` : ''}`;
+}
+
+const fmtDate = (d) => (d ? new Date(d).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const goldDelta = (g) => (g > 0 ? `<span class="gold-plus">+${g}</span>` : g < 0 ? `<span class="gold-minus">${g}</span>` : '<span class="muted">0</span>');
+const RESULT_LABELS = { won: 'перемога', lost: 'поразка', draw: 'нічия', fled: 'втеча' };
+const EVENT_LABELS = { login: 'вхід (пароль)', sso: 'вхід через сайт', register: 'новий персонаж', pve: 'бій з ботом', pvp: 'PvP-бій', buy: 'купив', sell: 'продав', study: 'нагорода за оцінку', quiz: 'питання за золото', admin: 'зміна адміністратором' };
+
+function eventText(e) {
+  let text = EVENT_LABELS[e.type] || e.type;
+  if (e.result) text += `: ${RESULT_LABELS[e.result] || e.result}`;
+  if (e.item?.name) text += ` «${escapeHtml(e.item.name)}»`;
+  if (e.details) text += ` <span class="muted">${escapeHtml(e.details)}</span>`;
+  return text;
+}
+
+const playerName = (p) => `<strong>${escapeHtml(p.username)}</strong>${p.realName ? `<br/><span class="muted">${escapeHtml(p.realName)}${p.className ? `, ${escapeHtml(p.className)}` : ''}</span>` : ''}`;
+
+function showStatsView(view) {
+  statsState.view = view;
+  ['players', 'events', 'shop', 'ips', 'player'].forEach((v) => $(`stats-view-${v}`).classList.toggle('hidden', v !== view));
+  document.querySelectorAll('[data-stats-view]').forEach((b) => b.classList.toggle('active', b.dataset.statsView === view));
+  $('stats-summary').classList.toggle('hidden', view === 'player');
+}
+
+function renderStatsSummary() {
+  const s = statsState.summary;
+  if (!s) return;
+  const card = (num, lbl) => `<div class="stat-card"><div class="num">${num}</div><div class="lbl">${lbl}</div></div>`;
+  $('stats-summary').innerHTML = [
+    card(s.players, `гравців · активні за добу: ${s.active1}, за тиждень: ${s.active7}`),
+    card(s.pve.won + s.pve.lost + s.pve.draw, `боїв з ботами · перемог ${s.pve.won}, поразок ${s.pve.lost} (втеч ${s.pve.fled}), нічиїх ${s.pve.draw}`),
+    card(s.pvp.total, `PvP-боїв · нічиїх ${s.pvp.draws}`),
+    card(s.pve.gold + s.pvp.gold, `золота за бої · боти ${s.pve.gold}, PvP ${s.pvp.gold}`),
+    card(s.study.gold + s.quiz.gold, `золота за навчання · оцінки ${s.study.gold} (${s.study.n}), питання ${s.quiz.gold} (${s.quiz.n})`),
+    card(s.shop.spent, `витрачено в магазині · покупок ${s.shop.bought}, продажів ${s.shop.sold} (+${s.shop.refunded})`),
+    card(s.logins, `входів · змін адміністратором: ${s.admin.n}`),
+  ].join('');
+}
+
+function sortedPlayers() {
+  const q = $('stats-player-search').value.trim().toLowerCase();
+  const key = $('stats-player-sort').value;
+  const val = (p) => {
+    if (key === 'pve') return p.pve.total;
+    if (key === 'pvp') return p.pvp.total;
+    if (key === 'lastSeenAt') return p.lastSeenAt ? new Date(p.lastSeenAt).getTime() : 0;
+    return p[key] || 0;
+  };
+  return statsState.players
+    .filter((p) => !q || [p.username, p.realName, p.className].some((v) => String(v || '').toLowerCase().includes(q)))
+    .sort((a, b) => val(b) - val(a));
+}
+
+function renderStatsPlayers() {
+  const tbody = $('stats-players-tbody');
+  const rows = sortedPlayers();
+  tbody.innerHTML = rows.length ? '' : '<tr><td colspan="8" class="muted">Гравців немає.</td></tr>';
+  rows.forEach((p) => {
+    const e = p.earned;
+    const parts = [['боти', e.pve], ['PvP', e.pvp], ['оцінки', e.study], ['питання', e.quiz], ['продаж', e.sell], ['адмін', e.admin]].filter(([, v]) => v);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><button class="stats-link" type="button" data-player="${p.id}">${escapeHtml(p.username)}</button>${p.role === 'admin' ? ' <span class="badge">адмін</span>' : ''}${p.realName ? `<br/><span class="muted">${escapeHtml(p.realName)}${p.className ? `, ${escapeHtml(p.className)}` : ''}</span>` : ''}</td>
+      <td>${p.level}</td>
+      <td>${p.gold}</td>
+      <td>${p.pve.won} / ${p.pve.lost}${p.pve.fled ? ` <span class="muted">(втеч ${p.pve.fled})</span>` : ''} / ${p.pve.draw}</td>
+      <td>${p.pvp.won} / ${p.pvp.lost} / ${p.pvp.draw}</td>
+      <td><strong>${p.earnedTotal}</strong>${parts.length ? `<br/><span class="muted small">${parts.map(([l, v]) => `${l} ${v}`).join(', ')}</span>` : ''}</td>
+      <td>${p.bought ? `${p.bought} пок. · <span class="gold-minus">−${p.spent}</span>` : '—'}${p.sold ? `<br/><span class="muted small">продано ${p.sold}</span>` : ''}</td>
+      <td class="small">${fmtDate(p.lastSeenAt)}${p.lastIp ? `<br/><span class="muted">${escapeHtml(p.lastIp)} · ${escapeHtml(uaLabel(p.lastUa))}</span>` : ''}${p.ips > 1 ? `<br/><span class="muted">IP-адрес: ${p.ips}, пристроїв: ${p.devices}</span>` : ''}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadStatsEvents() {
+  const ev = statsState.events;
+  const params = new URLSearchParams({ page: ev.page, limit: 100 });
+  if (ev.user) params.set('user', ev.user);
+  if ($('stats-event-type').value) params.set('type', $('stats-event-type').value);
+  if ($('stats-event-ip').value.trim()) params.set('ip', $('stats-event-ip').value.trim());
+  const clear = $('stats-event-clear');
+  clear.classList.toggle('hidden', !ev.user);
+  clear.textContent = `✕ лише ${ev.userName || 'гравець'}`;
+  try {
+    const data = await api(`/api/admin/stats/events?${params}`);
+    const tbody = $('stats-events-tbody');
+    tbody.innerHTML = data.events.length ? '' : '<tr><td colspan="6" class="muted">Подій немає.</td></tr>';
+    data.events.forEach((e) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="small">${fmtDate(e.createdAt)}</td>
+        <td>${e.user ? `<button class="stats-link" type="button" data-player="${e.user._id}">${escapeHtml(e.user.username)}</button>${e.user.realName ? `<br/><span class="muted small">${escapeHtml(e.user.realName)}</span>` : ''}` : escapeHtml(e.username)}</td>
+        <td>${eventText(e)}${e.xp ? ` <span class="muted">+${e.xp} XP</span>` : ''}</td>
+        <td>${goldDelta(e.gold)}</td>
+        <td>${e.ip ? `<button class="stats-link" type="button" data-ip="${escapeHtml(e.ip)}">${escapeHtml(e.ip)}</button>` : '<span class="muted">—</span>'}</td>
+        <td class="small" title="${escapeHtml(e.ua)}">${e.ua ? escapeHtml(uaLabel(e.ua)) : '—'}</td>`;
+      tbody.appendChild(tr);
+    });
+    const pages = Math.max(1, Math.ceil(data.total / data.limit));
+    $('stats-events-page').textContent = `Сторінка ${data.page} з ${pages} · подій ${data.total}`;
+    $('stats-events-prev').disabled = data.page <= 1;
+    $('stats-events-next').disabled = data.page >= pages;
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function loadStatsShop() {
+  try {
+    const { items } = await api('/api/admin/stats/shop');
+    const tbody = $('stats-shop-tbody');
+    tbody.innerHTML = items.length ? '' : '<tr><td colspan="7" class="muted">Предметів немає.</td></tr>';
+    items.forEach((i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><strong>${escapeHtml(i.name)}</strong><br/><span class="muted small">${escapeHtml(SLOT_LABELS[i.slot] || i.slot || '')}${i.active === false ? ' · знято з продажу' : ''}</span></td>
+        <td>${i.price}</td><td>${i.bought}</td><td>${i.buyers}</td><td>${i.spent}</td><td>${i.sold}${i.refunded ? ` <span class="muted">(+${i.refunded})</span>` : ''}</td><td>${i.owners}</td>`;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function loadStatsIps() {
+  try {
+    const { ips } = await api('/api/admin/stats/ips');
+    const tbody = $('stats-ips-tbody');
+    tbody.innerHTML = ips.length ? '' : '<tr><td colspan="5" class="muted">Записів немає.</td></tr>';
+    ips.forEach((r) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><button class="stats-link" type="button" data-ip="${escapeHtml(r.ip)}">${escapeHtml(r.ip)}</button></td>
+        <td><strong>${r.userCount}</strong>: ${r.users.map((u) => `<button class="stats-link" type="button" data-player="${u.id}">${escapeHtml(u.username)}</button>${u.realName ? ` <span class="muted small">(${escapeHtml(u.realName)}${u.className ? `, ${escapeHtml(u.className)}` : ''})</span>` : ''}`).join(', ')}</td>
+        <td>${r.n}</td><td>${r.uaCount}</td><td class="small">${fmtDate(r.last)}</td>`;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function openStatsPlayer(id) {
+  try {
+    const d = await api(`/api/admin/stats/players/${id}`);
+    const p = statsState.players.find((x) => x.id === id);
+    const u = d.user;
+    const row = (cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
+    const table = (head, rows, empty = 'немає') => `<div class="table-wrap"><table class="data-table"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.join('') : `<tr><td colspan="${head.length}" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
+    const card = (num, lbl) => `<div class="stat-card"><div class="num">${num}</div><div class="lbl">${lbl}</div></div>`;
+    $('stats-view-player').innerHTML = `
+      <button id="stats-player-back" class="btn btn-ghost btn-sm" type="button">← До списку</button>
+      <h3 style="margin:12px 0 4px">${escapeHtml(u.username)} ${u.realName ? `<span class="muted">— ${escapeHtml(u.realName)}${u.className ? `, ${escapeHtml(u.className)}` : ''}</span>` : ''}</h3>
+      <p class="muted">Рівень ${u.level} · ${u.xp} XP · золото ${u.gold} · персонаж створено ${fmtDate(u.createdAt)} · остання активність ${fmtDate(u.lastSeenAt)}${u.lastIp ? ` (${escapeHtml(u.lastIp)})` : ''}</p>
+      ${p ? `<div class="stats-cards">
+        ${card(`${p.pve.won}/${p.pve.lost}/${p.pve.draw}`, `боти: перемоги / поразки / нічиї${p.pve.fled ? ` · втеч ${p.pve.fled}` : ''}`)}
+        ${card(`${p.pvp.won}/${p.pvp.lost}/${p.pvp.draw}`, 'PvP: перемоги / поразки / нічиї')}
+        ${card(p.earnedTotal, `зароблено · боти ${p.earned.pve}, PvP ${p.earned.pvp}, оцінки ${p.earned.study}, питання ${p.earned.quiz}${p.earned.admin ? `, адмін ${p.earned.admin}` : ''}`)}
+        ${card(p.spent, `витрачено · покупок ${p.bought}, продажів ${p.sold}`)}
+        ${card(p.ips, `IP-адрес · пристроїв ${p.devices} · входів ${p.logins}`)}
+      </div>` : ''}
+      <div class="stats-two">
+        <div><h3>IP-адреси</h3>${table(['IP', 'Подій', 'Перша', 'Остання'], d.ips.map((r) => row([`<button class="stats-link" type="button" data-ip="${escapeHtml(r.ip)}">${escapeHtml(r.ip)}</button>`, r.n, fmtDate(r.first), fmtDate(r.last)])))}</div>
+        <div><h3>Пристрої</h3>${table(['Пристрій', 'Подій', 'Остання'], d.uas.map((r) => row([`<span title="${escapeHtml(r.ua)}">${escapeHtml(uaLabel(r.ua))}</span>`, r.n, fmtDate(r.last)])))}</div>
+      </div>
+      <div class="stats-two">
+        <div><h3>Останні бої з ботами</h3>${table(['Час', 'Суперник', 'Результат', 'Раундів', 'Золото'], d.pve.map((b) => row([fmtDate(b.at), escapeHtml(b.rival), RESULT_LABELS[b.result] || b.result, b.rounds, goldDelta(b.gold)])))}</div>
+        <div><h3>Останні PvP-бої</h3>${table(['Час', 'Суперник', 'Результат', 'Раундів', 'Золото'], d.pvp.map((b) => row([fmtDate(b.at), escapeHtml(b.rival || ''), RESULT_LABELS[b.result] || b.result, b.rounds, goldDelta(b.gold)])))}</div>
+      </div>
+      <div class="stats-two">
+        <div><h3>Інвентар</h3>${table(['Предмет', 'Слот', 'Ціна'], u.inventory.map((i) => row([escapeHtml(i.name), escapeHtml(SLOT_LABELS[i.slot] || i.slot), i.price])), 'порожньо')}</div>
+        <div><h3>Покупки й продажі</h3>${table(['Час', 'Дія', 'Золото'], d.events.filter((e) => e.type === 'buy' || e.type === 'sell').map((e) => row([fmtDate(e.createdAt), eventText(e), goldDelta(e.gold)])))}</div>
+      </div>
+      <h3 style="margin:16px 0 8px">Журнал подій (останні ${d.events.length})</h3>
+      ${table(['Час', 'Подія', 'Золото', 'IP-адреса', 'Пристрій'], d.events.map((e) => row([fmtDate(e.createdAt), `${eventText(e)}${e.xp ? ` <span class="muted">+${e.xp} XP</span>` : ''}`, goldDelta(e.gold), e.ip ? escapeHtml(e.ip) : '—', `<span title="${escapeHtml(e.ua)}">${e.ua ? escapeHtml(uaLabel(e.ua)) : '—'}</span>`])), 'подій ще немає')}
+      <p><button id="stats-player-log" class="btn btn-ghost btn-sm" type="button">Увесь журнал гравця →</button></p>`;
+    $('stats-player-back').addEventListener('click', () => showStatsView('players'));
+    $('stats-player-log').addEventListener('click', () => {
+      statsState.events = { page: 1, user: id, userName: u.username };
+      showStatsView('events');
+      loadStatsEvents();
+    });
+    showStatsView('player');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function loadStats() {
+  try {
+    const [summary, players] = await Promise.all([api('/api/admin/stats/summary'), api('/api/admin/stats/players')]);
+    statsState.summary = summary;
+    statsState.players = players.players;
+    $('stats-retention').textContent = `IP-адреси й дані про браузери зберігаються ${players.retentionDays} днів (LOG_RETENTION_DAYS), потім стираються; самі події лишаються.`;
+    renderStatsSummary();
+    renderStatsPlayers();
+    if (statsState.view === 'events') loadStatsEvents();
+    if (statsState.view === 'shop') loadStatsShop();
+    if (statsState.view === 'ips') loadStatsIps();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+document.querySelectorAll('[data-stats-view]').forEach((btn) => btn.addEventListener('click', () => {
+  const view = btn.dataset.statsView;
+  showStatsView(view);
+  if (view === 'events') loadStatsEvents();
+  if (view === 'shop') loadStatsShop();
+  if (view === 'ips') loadStatsIps();
+}));
+$('btn-stats-refresh').addEventListener('click', loadStats);
+$('stats-player-search').addEventListener('input', renderStatsPlayers);
+$('stats-player-sort').addEventListener('change', renderStatsPlayers);
+$('stats-event-type').addEventListener('change', () => { statsState.events.page = 1; loadStatsEvents(); });
+let statsIpTimer = 0;
+$('stats-event-ip').addEventListener('input', () => {
+  clearTimeout(statsIpTimer);
+  statsIpTimer = setTimeout(() => { statsState.events.page = 1; loadStatsEvents(); }, 300);
+});
+$('stats-event-clear').addEventListener('click', () => { statsState.events = { page: 1, user: '', userName: '' }; loadStatsEvents(); });
+$('stats-events-prev').addEventListener('click', () => { statsState.events.page -= 1; loadStatsEvents(); });
+$('stats-events-next').addEventListener('click', () => { statsState.events.page += 1; loadStatsEvents(); });
+// Посилання на гравця чи IP у будь-якій таблиці статистики.
+$('admin-stats-section').addEventListener('click', (e) => {
+  const player = e.target.closest('[data-player]');
+  if (player) return openStatsPlayer(player.dataset.player);
+  const ip = e.target.closest('[data-ip]');
+  if (ip) {
+    $('stats-event-ip').value = ip.dataset.ip;
+    statsState.events = { page: 1, user: '', userName: '' };
+    showStatsView('events');
+    loadStatsEvents();
+  }
+  return undefined;
+});
 
 // ==================== BOOTSTRAP ====================
 

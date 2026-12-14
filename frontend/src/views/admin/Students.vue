@@ -113,6 +113,7 @@ const randomPassword = () => Math.random().toString(36).slice(2, 10);
           <td data-label="Активний"><label class="check"><input type="checkbox" :checked="s.active" @change="update(s, { active: $event.target.checked })"></label></td>
           <td class="actions">
             <button class="btn btn-sm" type="button" @click="router.push(`/admin/results?student=${s.id}`)"><Icon name="chart" :size="16" /> Роботи</button>
+            <button class="btn btn-sm btn-icon" type="button" title="Журнал входів: IP-адреси й пристрої" @click="router.push(`/admin/activity?student=${s.id}`)"><Icon name="clock" :size="16" /></button>
             <button class="btn btn-sm btn-icon" type="button" title="Пароль: переглянути або змінити" @click="openPassword(s)">🔑</button>
             <button class="btn btn-sm btn-icon btn-danger" type="button" title="Видалити" @click="remove(s)"><Icon name="trash" :size="16" /></button>
           </td>

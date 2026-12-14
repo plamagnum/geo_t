@@ -25,7 +25,9 @@ export const config = {
   // Арена (arena/): спільний секрет для входу з сайту й запитів арени до API прогресу.
   // Порожньо — арену не підключено. ARENA_URL — де її відкривати (за замовчуванням /arena/ на цьому ж домені).
   arenaSecret: env.ARENA_SHARED_SECRET || "",
-  arenaUrl: env.ARENA_URL || "/arena/"
+  arenaUrl: env.ARENA_URL || "/arena/",
+  // Скільки днів зберігати журнал входів і дій з IP-адресами та браузерами (персональні дані — не довше потрібного).
+  logRetentionDays: Math.max(1, Number(env.LOG_RETENTION_DAYS || 180))
 };
 
 export const GRADES = [5, 6, 7, 8, 9, 10, 11];

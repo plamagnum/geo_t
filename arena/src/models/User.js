@@ -61,6 +61,10 @@ const userSchema = new mongoose.Schema(
       type: equipmentSchema,
       default: () => ({ weapon: null, armor: null, helmet: null, ring: null }),
     },
+    // Остання активність (services/events.js). IP і браузер стираються через LOG_RETENTION_DAYS.
+    lastSeenAt: { type: Date, default: null },
+    lastIp: { type: String, default: '' },
+    lastUa: { type: String, default: '' },
     maxHp: { type: Number, default: 110, min: 10 },
     hp: { type: Number, default: 110, min: 0 },
   },

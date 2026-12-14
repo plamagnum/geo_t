@@ -80,7 +80,10 @@ const row = (s, names = new Map()) => ({
   mark: s.mark,
   comment: s.comment,
   checkedAt: s.checkedAt,
-  mapImage: s.mapImage
+  mapImage: s.mapImage,
+  // Скільки різних пристроїв (IP + браузер) і IP-адрес було під час роботи.
+  devices: s.clients?.length || 0,
+  ips: new Set((s.clients || []).map((c) => c.ip)).size
 });
 
 const populateList = (query) => query
@@ -111,11 +114,15 @@ router.get("/export.csv", ah(async (req, res) => {
   const fmt = (d) => (d ? new Date(d).toLocaleString("uk-UA", { timeZone: process.env.TZ || "Europe/Kyiv" }) : "");
   const statuses = { submitted: "на перевірці", checked: "перевірено", returned: "повернено", in_progress: "виконується" };
   const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
-  const lines = [["Учень", "Логін", "Школа", "Клас", "Предмет", "Завдання", "Тип", "Спроба", "Статус", "Здано", "Із запізненням", "Бали", "Відсоток", "Оцінка", "Коментар"].join(";")];
-  subs.map((s) => row(s, names)).forEach((r) => lines.push([
-    r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : "контурна карта", r.attempt,
-    statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment
-  ].map(esc).join(";")));
+  const lines = [["Учень", "Логін", "Школа", "Клас", "Предмет", "Завдання", "Тип", "Спроба", "Статус", "Здано", "Із запізненням", "Бали", "Відсоток", "Оцінка", "Коментар", "IP-адреси", "Пристроїв"].join(";")];
+  subs.forEach((s) => {
+    const r = row(s, names);
+    lines.push([
+      r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : "контурна карта", r.attempt,
+      statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment,
+      [...new Set((s.clients || []).map((c) => c.ip))].join(", "), r.devices || ""
+    ].map(esc).join(";"));
+  });
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", "attachment; filename=\"results.csv\"");
   res.send(`﻿${lines.join("\r\n")}`);
@@ -125,6 +132,7 @@ router.get("/:id", ah(async (req, res) => {
   const sub = await populateList(Submission.findById(req.params.id));
   if (!sub) throw notFound("Роботу");
   const result = row(sub, await schoolNames([String(sub.school)]));
+  result.clients = sub.clients || [];
   if (sub.kind === "test") {
     const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } }).lean();
     const byId = new Map(questions.map((q) => [String(q._id), q]));

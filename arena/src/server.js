@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const { connectDB } = require('./config/db');
 const { seedInitialData } = require('./services/seed');
+const { startEventsCleanup } = require('./services/events');
 const authRoutes = require('./routes/auth');
 const gameRoutes = require('./routes/game');
 const shopRoutes = require('./routes/shop');
@@ -13,6 +14,11 @@ const studyRoutes = require('./routes/study');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+// Справжня IP-адреса гравця для статистики. Перед ареною nginx контейнера сайту, на сервері ще й
+// nginx сервера; обидва в приватних мережах Docker, тож за замовчуванням довіряємо приватним адресам.
+// TRUST_PROXY можна задати явно (число проксі або список мереж, як у Express).
+const trustProxy = process.env.TRUST_PROXY;
+app.set('trust proxy', trustProxy ? (/^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy) : 'loopback, linklocal, uniquelocal');
 
 app.use(cors());
 app.use(express.json());
@@ -53,6 +59,7 @@ async function start() {
   try {
     await connectDB();
     await seedInitialData();
+    startEventsCleanup();
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`[SERVER] Combats Arena запущено на http://localhost:${PORT}`);
     });

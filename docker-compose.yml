@@ -28,6 +28,7 @@ services:
       REGISTRATION_CODE: ${REGISTRATION_CODE:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-1}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
       TZ: ${TZ:-Europe/Kyiv}
     volumes:
       - uploads:/data/uploads

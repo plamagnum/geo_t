@@ -3,6 +3,7 @@ const Item = require('../models/Item');
 const Battle = require('../models/Battle');
 const PvpBattle = require('../models/PvpBattle');
 const { requireAuth } = require('../middleware/auth');
+const { logEvent } = require('../services/events');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -50,6 +51,7 @@ router.post('/buy/:itemId', async (req, res) => {
     req.user.gold -= item.price;
     req.user.inventory.push(item._id);
     await req.user.save();
+    logEvent(req, req.user, 'buy', { gold: -item.price, item });
     await req.user.populateGear();
 
     return res.json({ user: req.user.toSafeJSON(), item });
@@ -147,6 +149,7 @@ router.post('/sell/:itemId', async (req, res) => {
     const refund = Math.max(1, Math.floor(item.price * 0.5));
     req.user.gold += refund;
     await req.user.save();
+    logEvent(req, req.user, 'sell', { gold: refund, item });
     await req.user.populateGear();
     req.user.recalcVitals(false);
     await req.user.save();
