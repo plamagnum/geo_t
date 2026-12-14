@@ -101,8 +101,8 @@ router.post("/assignments/:id/game", ah(async (req, res) => {
   const assignment = await loadVisibleAssignment(req);
   if (assignment.kind !== "test" || !assignment.game) throw new HttpError(400, "Це завдання не гра");
   const sub = await startTestAttempt(assignment, req.user, new Date(), { game: assignment.game });
-  const test = await Test.findById(assignment.test).select("title");
-  res.json({ title: assignment.title || test?.title || "", run: await gameView(sub) });
+  const test = await Test.findById(assignment.test).select("title settings.protectText");
+  res.json({ title: assignment.title || test?.title || "", protectText: test?.settings?.protectText !== false, run: await gameView(sub) });
 }));
 
 async function loadOwnGame(req) {

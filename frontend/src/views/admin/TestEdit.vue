@@ -20,7 +20,7 @@ const newQuestion = ref(null);
 
 const defaults = () => ({
   title: "", description: "", topic: null, grade: null, subject: defaultSubject(),
-  settings: { timerMode: "off", timerMinutes: 20, timerSeconds: 60, shuffleQuestions: true, shuffleOptions: true, showResults: "score", maxAttempts: 1 }
+  settings: { timerMode: "off", timerMinutes: 20, timerSeconds: 60, shuffleQuestions: true, shuffleOptions: true, showResults: "score", maxAttempts: 1, protectText: true }
 });
 
 onMounted(async () => {
@@ -149,6 +149,7 @@ async function saveNew() {
         </div>
         <label class="check"><input v-model="test.settings.shuffleQuestions" type="checkbox"> Перемішувати запитання</label>
         <label class="check"><input v-model="test.settings.shuffleOptions" type="checkbox"> Перемішувати варіанти відповідей</label>
+        <label class="check"><input v-model="test.settings.protectText" type="checkbox"> Заборонити учням копіювати текст запитань</label>
       </div>
     </div>
 

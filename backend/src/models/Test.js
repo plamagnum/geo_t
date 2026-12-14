@@ -17,7 +17,9 @@ const testSchema = new mongoose.Schema({
     shuffleOptions: { type: Boolean, default: true },
     // none — лише «здано»; score — оцінка; full — оцінка й розбір відповідей.
     showResults: { type: String, enum: ["none", "score", "full"], default: "score" },
-    maxAttempts: { type: Number, default: 1, min: 1, max: 20 }
+    maxAttempts: { type: Number, default: 1, min: 1, max: 20 },
+    // Заборона виділяти й копіювати текст запитань (щоб не шукали відповіді в пошуковику).
+    protectText: { type: Boolean, default: true }
   }
 }, { timestamps: true });
 

@@ -7,12 +7,14 @@ import { SUBJECTS } from "../../lookups.js";
 import { gameInfo, loadGame } from "../../games/index.js";
 import { createEngine } from "../../games/engine.js";
 import "../../games/engine.css";
+import { vNoCopy } from "../../noCopy.js";
 
 const route = useRoute();
 const router = useRouter();
 const root = ref(null);
 const info = ref(null);
 const title = ref("");
+const protect = ref(true);
 const error = ref("");
 let engine = null;
 
@@ -20,8 +22,9 @@ onMounted(async () => {
   try {
     const assignments = (await api.get("/api/student/assignments")).assignments;
     const assignment = assignments.find((a) => a.id === route.params.id);
-    const { title: t, run } = await api.post(`/api/student/assignments/${route.params.id}/game`);
+    const { title: t, protectText, run } = await api.post(`/api/student/assignments/${route.params.id}/game`);
     title.value = t;
+    protect.value = protectText !== false;
     info.value = gameInfo(run.game);
     if (!info.value) throw new Error(`Гру «${run.game}» не знайдено. Повідомте вчителя.`);
     const game = await loadGame(run.game);
@@ -63,5 +66,5 @@ onBeforeUnmount(() => engine?.destroy());
   </div>
   <h1 v-if="title" style="margin-top: 12px">{{ title }}</h1>
   <div v-if="error" class="card empty">{{ error }}</div>
-  <div v-else ref="root" class="game-root" :class="info ? `game-${info.key}` : ''"><p class="muted">Завантаження гри…</p></div>
+  <div v-else ref="root" v-no-copy="protect" class="game-root" :class="info ? `game-${info.key}` : ''"><p class="muted">Завантаження гри…</p></div>
 </template>

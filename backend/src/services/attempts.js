@@ -184,6 +184,7 @@ export async function attemptView(sub, test, now = new Date()) {
     cursor: sub.cursor,
     cursorDeadlineAt: timer.mode === "perQuestion" && sub.cursorStartedAt ? new Date(sub.cursorStartedAt.getTime() + timer.seconds * 1000) : null,
     total: sub.items.length,
+    protectText: test.settings.protectText !== false,
     questions: visible.map(({ item, index }) => {
       const q = byId.get(String(item.question));
       if (!q) return { id: item.question, index, missing: true, text: "Запитання видалено", options: [], selected: [], answerText: "" };

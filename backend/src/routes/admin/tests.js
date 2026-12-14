@@ -19,7 +19,8 @@ const schema = z.object({
     shuffleQuestions: z.boolean().default(true),
     shuffleOptions: z.boolean().default(true),
     showResults: z.enum(["none", "score", "full"]).default("score"),
-    maxAttempts: z.coerce.number().int().min(1).max(20).default(1)
+    maxAttempts: z.coerce.number().int().min(1).max(20).default(1),
+    protectText: z.boolean().default(true)
   }).default({})
 });
 

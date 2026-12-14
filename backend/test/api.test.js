@@ -102,6 +102,8 @@ test("тест: видимість за класом, приховані від�
   assert.equal(attempt.questions.length, 3);
   assert.ok(attempt.deadlineAt);
   assert.ok(attempt.questions.every((q) => q.options.every((o) => !("correct" in o))));
+  // Захист тексту від копіювання увімкнено за замовчуванням.
+  assert.equal(attempt.protectText, true);
 
   // Повторний старт повертає ту саму спробу.
   const again = await student.post(`/api/student/assignments/${assignment._id}/start`);
@@ -612,6 +614,7 @@ test("ігри: тест у форматі гри — лише запитанн�
   assert.equal(started.status, 200, started.text);
   const run = started.body.run;
   assert.equal(run.game, "millionaire");
+  assert.equal(started.body.protectText, true);
   // Текстове запитання в гру не потрапляє; правильних відповідей у даних немає.
   assert.equal(run.questions.length, 4);
   assert.ok(!run.questions.some((q) => q.id === textQ._id));
@@ -677,6 +680,16 @@ test("ігри: тест у форматі гри — лише запитанн�
   const token = jwt.sign({ sub: String(other._id), role: "student" }, config.jwtSecret);
   const foreign = await request(app).post(`/api/student/games/${run.id}/finish`).set("Cookie", `${COOKIE}=${token}`);
   assert.equal(foreign.status, 404);
+});
+
+test("захист тексту запитань можна вимкнути в налаштуваннях тесту", async () => {
+  const { agent: student } = await registerStudent(app, "copycat", 6);
+  const { test: t, assignment } = await makeTestAssignment({ protectText: false }, grades(6));
+  assert.equal(t.settings.protectText, false);
+  const start = await student.post(`/api/student/assignments/${assignment._id}/start`);
+  assert.equal(start.status, 200, start.text);
+  assert.equal(start.body.attempt.protectText, false);
+  assert.equal((await admin.post("/api/admin/tests").send({ title: "x", grade: 6, questions: [], settings: { protectText: "так" } })).status, 400);
 });
 
 test("нотатки учня: створення, редагування, закріплення, чужі недоступні", async () => {

@@ -8,6 +8,7 @@ import QuestionView from "../../components/QuestionView.vue";
 import { isAnswered, answerOf, needsCheck } from "../../questionTypes.js";
 import { runTests, preloadPython } from "../../python/runner.js";
 import Icon from "../../components/Icon.vue";
+import { vNoCopy } from "../../noCopy.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -212,7 +213,7 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
       </div>
 
       <QuestionView
-        v-for="q in shown" :key="q.id" :question="q" :number="perQuestion ? attempt.cursor + 1 : current + 1"
+        v-for="q in shown" :key="q.id" v-no-copy="attempt.protectText" :question="q" :number="perQuestion ? attempt.cursor + 1 : current + 1"
         :answer="answers[q.id] ?? []" :disabled="busy" :attempt-id="attempt.id" @update:answer="answers[q.id] = $event"
         @update:question="replaceQuestion"
       />
@@ -250,7 +251,7 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
       </div>
       <template v-if="reviewMode">
         <h2>Розбір відповідей</h2>
-        <QuestionView v-for="(q, i) in questions" :key="q.id" :question="q" :number="i + 1" :answer="answerOf(q)" review />
+        <QuestionView v-for="(q, i) in questions" :key="q.id" v-no-copy="attempt.protectText" :question="q" :number="i + 1" :answer="answerOf(q)" review />
       </template>
       <div class="row mt"><RouterLink class="btn btn-primary" to="/student">До завдань</RouterLink></div>
     </template>

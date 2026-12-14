@@ -429,3 +429,9 @@ input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospa
 .scratch-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .req-edit { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 8px; align-items: center; margin-bottom: 6px; }
 @media (max-width: 640px) { .req-edit { grid-template-columns: 1fr auto; } .req-edit .req-extra { grid-column: 1 / -1; } }
+
+/* Захищений текст запитань (v-no-copy): не виділяється й не друкується; поля вводу й редактор — як звичайно. */
+.no-copy { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.no-copy :is(input, textarea, select, [contenteditable="true"], .cm-content) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.no-copy img { -webkit-user-drag: none; }
+@media print { .no-copy { visibility: hidden; } }
