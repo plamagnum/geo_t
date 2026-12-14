@@ -17,6 +17,9 @@ const state = {
   adminItems: [],
   config: { sso: false, loginUrl: '/go/arena', siteUrl: '/' },
   study: null,
+  quiz: null,
+  quizResult: null,
+  quizAnswer: null,
 };
 
 const STAT_LABELS = {
@@ -145,6 +148,7 @@ function switchMainTab(tab) {
   }
   if (tab === 'study') {
     loadStudy();
+    loadQuiz();
   }
 }
 
@@ -1201,6 +1205,149 @@ $('btn-claim').addEventListener('click', async () => {
     $('btn-claim').disabled = false;
   }
 });
+
+// ==================== Питання за золото ====================
+
+const timeOf = (value) => new Date(value).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+// Картинки запитань лежать на сайті уроків (той самий домен): /uploads/...
+const safeImage = (src) => (/^(\/(?!\/)|https?:\/\/)/.test(src || '') ? escapeHtml(src) : '');
+
+function renderQuiz() {
+  const body = $('quiz-body');
+  const data = state.quiz;
+  if (!data) {
+    body.innerHTML = '<p class="muted">Завантаження…</p>';
+    return;
+  }
+  const { stats } = data;
+  $('quiz-retry').textContent = data.retryMinutes;
+  $('quiz-stats').textContent = stats.total ? `Розв'язано ${stats.solved} з ${stats.total}` : '';
+  const q = data.question;
+  if (!q) {
+    let text = 'Учитель ще не додав запитань. Зазирніть пізніше!';
+    if (stats.total && stats.waiting) text = `Решта запитань на паузі після помилок. Наступне стане доступним о ${timeOf(stats.nextAt)}.`;
+    else if (stats.total) text = 'Ви правильно відповіли на всі запитання! Нові з\'являться, коли їх додасть учитель.';
+    body.innerHTML = `<div class="quiz-empty"><p class="muted">${escapeHtml(text)}</p><button id="quiz-refresh" class="btn btn-ghost btn-sm" type="button">Оновити</button></div>`;
+    $('quiz-refresh').addEventListener('click', () => loadQuiz());
+    return;
+  }
+
+  const result = state.quizResult;
+  const locked = Boolean(result);
+  let answerHtml = '';
+  if (q.type === 'text') {
+    const given = locked && typeof state.quizAnswer === 'string' ? state.quizAnswer : '';
+    answerHtml = `<input id="quiz-text" type="text" maxlength="200" autocomplete="off" placeholder="Ваша відповідь" value="${escapeHtml(given)}" ${locked ? 'disabled' : ''} />`;
+  } else {
+    const kind = q.type === 'multiple' ? 'checkbox' : 'radio';
+    answerHtml = `${q.type === 'multiple' ? '<p class="muted">Оберіть усі правильні відповіді.</p>' : ''}<div class="quiz-options${q.mono ? ' quiz-mono' : ''}">${q.options
+      .map((o) => `<label class="zone-btn"><input type="${kind}" name="quiz-option" value="${Number(o.index)}" ${locked ? 'disabled' : ''} ${locked && Array.isArray(state.quizAnswer) && state.quizAnswer.includes(o.index) ? 'checked' : ''} />
+        ${o.image && safeImage(o.image) ? `<img src="${safeImage(o.image)}" alt="" draggable="false" />` : ''}<span>${escapeHtml(o.text)}</span></label>`)
+      .join('')}</div>`;
+  }
+
+  let resultHtml = '';
+  if (result) {
+    const map = {
+      correct: ['ok', `Правильно!${result.gold ? ` +${result.gold} золота` : ''}`],
+      solved: ['ok', `Ви вже правильно відповіли на це запитання.${result.gold ? ` +${result.gold} золота` : ''}`],
+      wrong: ['bad', `Неправильно. Спробувати це запитання знову можна о ${timeOf(result.retryAt)}.`],
+      wait: ['bad', `Це запитання на паузі до ${timeOf(result.retryAt)}.`],
+    };
+    const [cls, text] = map[result.status] || ['bad', 'Не вдалося перевірити відповідь'];
+    resultHtml = `<div class="quiz-result ${cls}"><strong>${escapeHtml(text)}</strong>${result.explanation ? `<p class="muted" style="margin:6px 0 0">${escapeHtml(result.explanation)}</p>` : ''}</div>`;
+  }
+
+  body.innerHTML = `
+    <div class="quiz-card no-copy">
+      <div><span class="badge badge-gold">+${Number(q.gold)} золота</span></div>
+      <p class="quiz-text">${escapeHtml(q.text)}</p>
+      ${q.code ? `<pre class="quiz-code">${escapeHtml(q.code)}</pre>` : ''}
+      ${q.image && safeImage(q.image) ? `<img class="quiz-image" src="${safeImage(q.image)}" alt="" draggable="false" />` : ''}
+      ${answerHtml}
+      ${resultHtml}
+      <div class="quiz-actions">
+        ${locked
+          ? '<button id="quiz-next" class="btn btn-primary btn-sm" type="button">Наступне запитання</button>'
+          : `<button id="quiz-submit" class="btn btn-primary btn-sm" type="button">Відповісти</button>
+             ${stats.open > 1 ? '<button id="quiz-skip" class="btn btn-ghost btn-sm" type="button">Інше запитання</button>' : ''}`}
+      </div>
+    </div>`;
+
+  if (locked) {
+    $('quiz-next').addEventListener('click', () => loadQuiz(q.id));
+    return;
+  }
+  $('quiz-submit').addEventListener('click', submitQuiz);
+  $('quiz-skip')?.addEventListener('click', () => loadQuiz(q.id));
+  $('quiz-text')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submitQuiz();
+  });
+}
+
+async function loadQuiz(skip = '') {
+  try {
+    state.quiz = await api(`/api/study/quiz${skip ? `?skip=${encodeURIComponent(skip)}` : ''}`);
+    state.quizResult = null;
+    state.quizAnswer = null;
+  } catch (err) {
+    state.quiz = null;
+    $('quiz-body').innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
+    return;
+  }
+  renderQuiz();
+}
+
+async function submitQuiz() {
+  const q = state.quiz?.question;
+  if (!q) return;
+  let answer;
+  if (q.type === 'text') {
+    answer = $('quiz-text').value.trim();
+    if (!answer) return showToast('Введіть відповідь', true);
+  } else {
+    answer = [...document.querySelectorAll('input[name="quiz-option"]:checked')].map((el) => Number(el.value));
+    if (!answer.length) return showToast('Оберіть відповідь', true);
+  }
+  $('quiz-submit').disabled = true;
+  try {
+    const res = await api(`/api/study/quiz/${encodeURIComponent(q.id)}`, { method: 'POST', body: JSON.stringify({ answer }) });
+    state.quizResult = res;
+    state.quizAnswer = answer;
+    if (res.gold) {
+      state.user = res.user;
+      renderCharacter();
+      showToast(`+${res.gold} золота!`);
+    }
+    if (res.status === 'correct' || res.status === 'solved') state.quiz.stats.solved += res.status === 'correct' ? 1 : 0;
+    renderQuiz();
+  } catch (err) {
+    showToast(err.message, true);
+    $('quiz-submit').disabled = false;
+  }
+}
+
+// Не даємо скопіювати текст запитання, щоб шукати відповідь у пошуковику.
+function inNoCopy(node) {
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  return Boolean(el?.closest?.('.no-copy')) && !el.closest('input, textarea');
+}
+function selectionInNoCopy() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+  const range = sel.getRangeAt(0);
+  return inNoCopy(range.startContainer) || inNoCopy(range.endContainer) ||
+    [...document.querySelectorAll('.no-copy')].some((el) => range.intersectsNode(el));
+}
+['copy', 'cut'].forEach((type) => document.addEventListener(type, (e) => {
+  if (inNoCopy(e.target) || selectionInNoCopy()) {
+    e.preventDefault();
+    e.clipboardData?.setData('text/plain', '');
+  }
+}, true));
+['contextmenu', 'dragstart', 'selectstart'].forEach((type) => document.addEventListener(type, (e) => {
+  if (inNoCopy(e.target)) e.preventDefault();
+}, true));
 
 // ==================== BOOTSTRAP ====================
 

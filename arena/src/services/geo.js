@@ -30,15 +30,31 @@ function verifyTicket(ticket) {
   return payload;
 }
 
-async function fetchProgress(geoUserId) {
+// Запит до внутрішнього API сайту. Помилка має status і текст від сайту (для 403/404).
+async function geoRequest(path, { method = 'GET', body } = {}) {
   if (!API_URL) throw new Error('GEO_API_URL не задано');
-  const res = await fetch(`${API_URL}/api/internal/arena/progress/${encodeURIComponent(geoUserId)}`, {
-    headers: { Authorization: `Bearer ${SECRET}` },
+  const res = await fetch(`${API_URL}/api/internal/arena${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${SECRET}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(5000),
   });
-  if (!res.ok) throw new Error(`Сайт уроків відповів ${res.status}`);
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Сайт уроків відповів ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 }
+
+const fetchProgress = (geoUserId) => geoRequest(`/progress/${encodeURIComponent(geoUserId)}`);
+
+// Запитання за золото: учитель вибирає їх на сайті, там же перевіряються відповіді.
+const fetchQuiz = (geoUserId, skip = '') =>
+  geoRequest(`/quiz/${encodeURIComponent(geoUserId)}${skip ? `?skip=${encodeURIComponent(skip)}` : ''}`);
+const answerQuiz = (geoUserId, questionId, answer) =>
+  geoRequest(`/quiz/${encodeURIComponent(geoUserId)}/${encodeURIComponent(questionId)}`, { method: 'POST', body: { answer } });
 
 // Нагорода за оцінку (12-бальна шкала). За оцінки нижче 4 нагороди немає.
 // Для порівняння: перемога над першим ботом дає 40 XP і 25 золота.
@@ -48,4 +64,4 @@ function rewardFor(mark) {
   return { gold: mark * 5, xp: mark * 10 };
 }
 
-module.exports = { ssoEnabled, verifyTicket, fetchProgress, rewardFor, MIN_MARK, LOGIN_URL, SITE_URL };
+module.exports = { ssoEnabled, verifyTicket, fetchProgress, fetchQuiz, answerQuiz, rewardFor, MIN_MARK, LOGIN_URL, SITE_URL };

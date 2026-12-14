@@ -2,12 +2,13 @@
 import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
-import { notify, notifyError } from "../../store.js";
+import { notify, notifyError, features } from "../../store.js";
 import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, loadTopics, topicsFor, topicTitle, subjectStyle } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
 import QuestionForm, { blankQuestion, questionToForm, formToBody } from "../../components/QuestionForm.vue";
 import { TYPE_SHORT } from "../../questionTypes.js";
 import Icon from "../../components/Icon.vue";
+import ArenaModal from "../../components/ArenaModal.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -20,6 +21,22 @@ const editing = ref(null);
 const busy = ref(false);
 const bulk = reactive({ topic: "", grade: "", subject: "" });
 const bulkOpen = ref(false);
+const arenaOpen = ref(false);
+
+// Додати обрані запитання в арену (за них учні отримують золото).
+async function toArena(settings) {
+  busy.value = true;
+  try {
+    const r = await api.post("/api/admin/arena-questions", { ids: selected.value, ...settings });
+    arenaOpen.value = false;
+    notify(r.skipped ? `В арену додано: ${r.added}. Пропущено ${r.skipped} — підходять лише запитання з вибором або текстовою відповіддю.` : `В арену додано: ${r.added}`, r.added ? "ok" : "error", 6000);
+    await load();
+  } catch (e) {
+    notifyError(e);
+  } finally {
+    busy.value = false;
+  }
+}
 
 async function load() {
   loading.value = true;
@@ -169,6 +186,7 @@ async function exportJson() {
     <b>Обрано: {{ selected.length }}</b>
     <span class="spacer" />
     <button class="btn btn-sm" type="button" @click="makeTest"><Icon name="list" :size="16" /> Створити тест</button>
+    <button v-if="features.arena" class="btn btn-sm" type="button" title="Учні відповідатимуть на них в арені й отримуватимуть золото" @click="arenaOpen = true"><Icon name="sword" :size="16" /> В арену</button>
     <button class="btn btn-sm" type="button" @click="bulkOpen = true"><Icon name="edit" :size="16" /> Змінити тему/предмет/клас</button>
     <button class="btn btn-sm btn-danger" type="button" @click="bulkDelete"><Icon name="trash" :size="16" /> Видалити</button>
   </div>
@@ -187,6 +205,7 @@ async function exportJson() {
                 <img v-if="q.image" :src="q.image" class="thumb-sm" alt="">
                 <span v-if="!subject" class="subject-badge" :style="subjectStyle(q.subject)" :title="SUBJECTS[q.subject]">{{ SUBJECT_SHORT[q.subject || "geography"] }}</span>
                 <b>{{ q.text }}</b>
+                <span v-if="q.arena?.gold" class="badge" title="Запитання є в арені: золото за правильну відповідь">🪙 {{ q.arena.gold }}</span>
               </div>
               <pre v-if="q.code" class="code-block small-code">{{ q.code }}</pre>
               <div v-if="q.type === 'scratch'" class="opts"><span>вимог: {{ q.requirements?.length || 0 }}<template v-if="q.starterFile"> · є заготовка</template></span></div>
@@ -240,4 +259,5 @@ async function exportJson() {
       <button class="btn btn-primary" type="button" @click="bulkUpdate">Застосувати</button>
     </template>
   </Modal>
+  <ArenaModal v-if="arenaOpen" :title="`В арену: ${selected.length} запит.`" :busy="busy" note="Учні отримають золото за першу правильну відповідь на кожне запитання." @save="toArena" @close="arenaOpen = false" />
 </template>

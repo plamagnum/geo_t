@@ -40,6 +40,7 @@ const routes = [
       { path: "subjects", component: () => import("./views/admin/Subjects.vue"), meta: { title: "Предмети" } },
       { path: "students", component: () => import("./views/admin/Students.vue"), meta: { title: "Учні" } },
       { path: "vault", component: () => import("./views/admin/Vault.vue"), meta: { title: "Сейф паролів" } },
+      { path: "arena", component: () => import("./views/admin/ArenaQuestions.vue"), meta: { title: "Запитання арени" } },
       { path: "schools", component: () => import("./views/admin/Schools.vue"), meta: { title: "Школи й класи" } },
       { path: "parser", component: () => import("./views/admin/Parser.vue"), meta: { title: "Парсер запитань" } },
       { path: "parser/:id", component: () => import("./views/admin/ParserJob.vue"), meta: { title: "Результати парсингу" } },

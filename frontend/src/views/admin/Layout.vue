@@ -31,6 +31,7 @@ const LINKS = [
   { group: "Матеріали" },
   { to: "/admin/questions", icon: "quiz", label: "Запитання" },
   { to: "/admin/tests", icon: "list", label: "Тести" },
+  { to: "/admin/arena", icon: "sword", label: "Запитання арени", arena: true },
   { to: "/admin/maps", icon: "map", label: "Контурні карти", feature: "maps" },
   { to: "/admin/topics", icon: "folder", label: "Теми" },
   { to: "/admin/subjects", icon: "book", label: "Предмети" },
@@ -40,7 +41,8 @@ const LINKS = [
 ];
 
 // Контурні карти — лише для предметів, де їх увімкнено (розділ «Предмети»).
-const links = computed(() => LINKS.filter((l) => !l.feature || !subject.value || hasFeature(subject.value, l.feature)));
+// «Запитання арени» — лише коли арену підключено.
+const links = computed(() => LINKS.filter((l) => (!l.feature || !subject.value || hasFeature(subject.value, l.feature)) && (!l.arena || features.arena)));
 
 async function exit() {
   await logout();

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import express from "express";
 import { z } from "zod";
-import { Question, Topic, Test } from "../../models/index.js";
+import { Question, Topic, Test, ArenaAnswer } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { normalizeQuestion, parseImport } from "../../services/questionImport.js";
 import { grade, optionalId, objectId, pageParams, escapeRegex, subject, subjectFilter } from "./common.js";
@@ -99,6 +99,7 @@ router.put("/:id", ah(async (req, res) => {
 async function removeQuestions(ids) {
   const result = await Question.deleteMany({ _id: { $in: ids } });
   await Test.updateMany({ questions: { $in: ids } }, { $pull: { questions: { $in: ids } } });
+  await ArenaAnswer.deleteMany({ question: { $in: ids } });
   return result.deletedCount;
 }
 

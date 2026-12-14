@@ -27,6 +27,13 @@ const requirementSchema = new mongoose.Schema({
   value: { type: String, default: "", maxlength: 100 }
 }, { _id: false });
 
+// gold — нагорода за першу правильну відповідь; grades — для яких класів (порожньо — для всіх).
+const arenaSchema = new mongoose.Schema({
+  gold: { type: Number, required: true, min: 1, max: 1000 },
+  grades: { type: [Number], default: [] },
+  addedAt: { type: Date, default: Date.now }
+}, { _id: false });
+
 const questionSchema = new mongoose.Schema({
   topic: { type: mongoose.Schema.Types.ObjectId, ref: "Topic", default: null, index: true },
   subject: { type: String, default: defaultSubjectKey, index: true, validate: { validator: hasSubject, message: "Невідомий предмет" } },
@@ -51,9 +58,12 @@ const questionSchema = new mongoose.Schema({
   requirements: { type: [requirementSchema], default: [] },
   explanation: { type: String, default: "", maxlength: 5000 },
   points: { type: Number, default: 1, min: 0.5, max: 10 },
-  source: { url: String, job: { type: mongoose.Schema.Types.ObjectId, ref: "ParseJob" } }
+  source: { url: String, job: { type: mongoose.Schema.Types.ObjectId, ref: "ParseJob" } },
+  // Арена: запитання за золото (див. services/arenaQuiz.js). Немає — запитання в арені не показується.
+  arena: { type: arenaSchema, default: undefined }
 }, { timestamps: true });
 
 questionSchema.index({ text: "text" });
+questionSchema.index({ "arena.gold": 1 }, { sparse: true });
 
 export const Question = mongoose.model("Question", questionSchema);

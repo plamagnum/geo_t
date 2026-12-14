@@ -1,7 +1,8 @@
 const express = require('express');
 const StudyReward = require('../models/StudyReward');
+const QuizReward = require('../models/QuizReward');
 const { requireAuth } = require('../middleware/auth');
-const { ssoEnabled, fetchProgress, rewardFor, MIN_MARK } = require('../services/geo');
+const { ssoEnabled, fetchProgress, fetchQuiz, answerQuiz, rewardFor, MIN_MARK } = require('../services/geo');
 
 // «Навчання»: нагороди в арені за оцінки на сайті уроків.
 const router = express.Router();
@@ -83,6 +84,50 @@ router.post('/claim', async (req, res) => {
   } catch (err) {
     return res.status(500).json({ error: 'Не вдалося нарахувати нагороду', details: err.message });
   }
+});
+
+// ==================== Запитання за золото ====================
+// Запитання й перевірка — на сайті уроків; тут лише нараховується золото, один раз за запитання.
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
+function geoError(res, err, fallback) {
+  if (err.status === 403 || err.status === 404) return res.status(err.status).json({ error: err.message });
+  return res.status(502).json({ error: fallback, details: err.message });
+}
+
+router.get('/quiz', async (req, res) => {
+  if (!checkLinked(req, res)) return;
+  const skip = OBJECT_ID.test(String(req.query.skip || '')) ? String(req.query.skip) : '';
+  try {
+    res.json(await fetchQuiz(req.user.geoUserId, skip));
+  } catch (err) {
+    geoError(res, err, 'Не вдалося отримати запитання з сайту уроків');
+  }
+});
+
+router.post('/quiz/:id', async (req, res) => {
+  if (!checkLinked(req, res)) return;
+  if (!OBJECT_ID.test(req.params.id)) return res.status(404).json({ error: 'Запитання не знайдено' });
+  const answer = req.body?.answer;
+  if (!(typeof answer === 'string' || Array.isArray(answer))) return res.status(400).json({ error: 'Немає відповіді' });
+  let result;
+  try {
+    result = await answerQuiz(req.user.geoUserId, req.params.id, typeof answer === 'string' ? answer.slice(0, 500) : answer.slice(0, 20));
+  } catch (err) {
+    return geoError(res, err, 'Не вдалося перевірити відповідь на сайті уроків');
+  }
+  let gold = 0;
+  if ((result.status === 'correct' || result.status === 'solved') && result.gold > 0) {
+    try {
+      await QuizReward.create({ geoUser: req.user.geoUserId, question: req.params.id, gold: result.gold });
+      gold = result.gold;
+    } catch (err) {
+      if (err.code !== 11000) return res.status(500).json({ error: 'Не вдалося нарахувати золото', details: err.message });
+    }
+  }
+  let user = req.user;
+  if (gold) user = await req.user.constructor.findByIdAndUpdate(req.user._id, { $inc: { gold } }, { new: true });
+  return res.json({ status: result.status, gold, retryAt: result.retryAt, explanation: result.explanation || '', user: user.toSafeJSON() });
 });
 
 module.exports = router;

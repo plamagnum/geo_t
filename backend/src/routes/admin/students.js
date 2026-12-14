@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { User, Submission, School, Note } from "../../models/index.js";
+import { User, Submission, School, Note, ArenaAnswer } from "../../models/index.js";
 import { GRADES, normalizeLetter } from "../../config.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
@@ -90,6 +90,7 @@ router.delete("/:id", ah(async (req, res) => {
   await Promise.all(subs.flatMap(submissionFiles).map(removeUpload));
   await Submission.deleteMany({ student: user._id });
   await Note.deleteMany({ student: user._id });
+  await ArenaAnswer.deleteMany({ student: user._id });
   res.json({ ok: true });
 }));
 
