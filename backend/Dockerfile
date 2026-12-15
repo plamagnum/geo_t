@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY src ./src
+# Карти вікторини «Вгадай на карті» (GeoJSON).
+COPY data ./data
 RUN mkdir -p /data/uploads && chown -R node:node /data
 USER node
 ENV PORT=3000 UPLOAD_DIR=/data/uploads

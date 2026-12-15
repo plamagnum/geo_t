@@ -17,6 +17,9 @@ const list = ref([]);
 const filters = reactive({ kind: "", grade: "", school: "" });
 const tests = ref([]);
 const mapWorks = ref([]);
+const geoMaps = ref([]);
+const GEO_LEVELS = { easy: "Легкий (без обмеження життів, можна пропускати)", normal: "Середній (обмежена кількість життів)", hard: "Складний (мало життів, час на хід, без підписів)" };
+const GEO_GROUPS = { continent: "Материки — країни", country: "Країни — області, штати", physical: "Фізична географія" };
 const editing = ref(null);
 const busy = ref(false);
 
@@ -24,9 +27,10 @@ async function load() {
   try { list.value = (await api.get("/api/admin/assignments", { ...filters, subject: subject.value })).assignments; } catch (e) { notifyError(e); }
 }
 async function loadSources() {
-  const [t, m] = await Promise.all([api.get("/api/admin/tests"), api.get("/api/admin/mapworks")]);
+  const [t, m, g] = await Promise.all([api.get("/api/admin/tests"), api.get("/api/admin/mapworks"), api.get("/api/admin/geoquiz/settings").catch(() => ({ maps: [] }))]);
   tests.value = t.tests;
   mapWorks.value = m.mapWorks;
+  geoMaps.value = g.maps;
 }
 
 watch(subject, load);
@@ -38,7 +42,7 @@ onMounted(async () => {
   loadSchools().catch(notifyError);
   await Promise.all([load(), loadSources().catch(notifyError)]);
   if (route.query.new) {
-    edit(null, { test: route.query.test, mapWork: route.query.mapWork });
+    edit(null, { test: route.query.test, mapWork: route.query.mapWork, geoquiz: route.query.geoquiz });
     router.replace({ query: {} });
   }
 });
@@ -47,6 +51,7 @@ function edit(a, preset = {}) {
   if (a) {
     editing.value = {
       _id: a._id, kind: a.kind, test: a.test?._id || null, mapWork: a.mapWork?._id || null, game: a.game || "", title: a.title, note: a.note,
+      geoquiz: a.geoquiz ? { ...a.geoquiz } : { map: "ukraine", difficulty: "normal", attempts: 3 },
       targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) },
       availableFrom: toLocalInput(a.availableFrom), dueAt: toLocalInput(a.dueAt), allowLate: a.allowLate, active: a.active
     };
@@ -54,7 +59,8 @@ function edit(a, preset = {}) {
     const week = new Date(Date.now() + 7 * 864e5);
     week.setHours(23, 59, 0, 0);
     editing.value = {
-      kind: preset.mapWork ? "map" : "test", test: preset.test || null, mapWork: preset.mapWork || null, game: "", title: "", note: "",
+      kind: preset.mapWork ? "map" : preset.geoquiz ? "geoquiz" : "test", test: preset.test || null, mapWork: preset.mapWork || null, game: "", title: "", note: "",
+      geoquiz: { map: preset.geoquiz || "ukraine", difficulty: "normal", attempts: 3 },
       targets: { classes: [], students: [] }, availableFrom: "", dueAt: toLocalInput(week), allowLate: true, active: true
     };
     const source = preset.test ? tests.value.find((t) => t._id === preset.test) : mapWorks.value.find((m) => m._id === preset.mapWork);
@@ -69,6 +75,7 @@ async function save() {
     const { _id, ...e } = editing.value;
     const body = {
       ...e,
+      geoquiz: e.kind === "geoquiz" ? e.geoquiz : null,
       availableFrom: e.availableFrom ? new Date(e.availableFrom).toISOString() : null,
       dueAt: e.dueAt ? new Date(e.dueAt).toISOString() : null
     };
@@ -86,12 +93,13 @@ async function remove(a) {
 }
 async function toggleActive(a) {
   try {
-    await api.put(`/api/admin/assignments/${a._id}`, { ...a, test: a.test?._id || null, mapWork: a.mapWork?._id || null, targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) }, active: !a.active });
+    await api.put(`/api/admin/assignments/${a._id}`, { ...a, geoquiz: a.geoquiz || null, test: a.test?._id || null, mapWork: a.mapWork?._id || null, targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) }, active: !a.active });
     await load();
   } catch (e) { notifyError(e); }
 }
 
-const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || "—";
+const geoTitle = (id) => geoMaps.value.find((m) => m.id === id)?.title || id;
+const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || (a.geoquiz ? geoTitle(a.geoquiz.map) : "") || "—";
 const done = (a) => (a.stats.submitted || 0) + (a.stats.checked || 0) + (a.stats.returned || 0);
 // «Ліцей №3: 7 кл., 8-А; учні: …» (назва школи — лише якщо шкіл кілька).
 const targetLabel = (a) => {
@@ -124,10 +132,11 @@ const targetLabel = (a) => {
       <tbody>
         <tr v-for="a in list" :key="a._id" class="clickable" :style="{ opacity: a.active ? 1 : .55 }" @click="router.push(`/admin/results?assignment=${a._id}`)">
           <td>
-            <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "карта" : a.game ? gameLabel(a.game) : "тест" }}</span>
+            <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "карта" : a.kind === "geoquiz" ? "вгадай на карті" : a.game ? gameLabel(a.game) : "тест" }}</span>
             <span v-if="!subject" class="subject-badge" :style="subjectStyle(a.subject)" :title="SUBJECTS[a.subject]">{{ SUBJECT_SHORT[a.subject] }}</span>
             <b> {{ titleOf(a) }}</b>
             <div v-if="a.kind === 'map'" class="muted small">{{ MAPS[a.mapWork?.baseMap]?.title }}</div>
+            <div v-if="a.kind === 'geoquiz'" class="muted small">{{ { easy: "легкий", normal: "середній", hard: "складний" }[a.geoquiz?.difficulty] }} рівень · спроб: {{ a.geoquiz?.attempts }}</div>
             <div v-if="!a.active" class="muted small">приховано від учнів</div>
           </td>
           <td data-label="Кому" class="small">{{ targetLabel(a) }}</td>
@@ -146,10 +155,25 @@ const targetLabel = (a) => {
 
   <Modal v-if="editing" :title="editing._id ? 'Редагування завдання' : 'Видати завдання'" wide @close="editing = null">
     <form id="assignment-form" class="stack" @submit.prevent="save">
-      <div v-if="mapsAllowed || editing.kind === 'map'" class="chips">
+      <div v-if="mapsAllowed || editing.kind !== 'test'" class="chips">
         <button type="button" class="chip" :aria-pressed="editing.kind === 'test'" @click="editing.kind = 'test'"><Icon name="quiz" :size="16" /> Тест</button>
         <button type="button" class="chip" :aria-pressed="editing.kind === 'map'" @click="editing.kind = 'map'"><Icon name="map" :size="16" /> Контурна карта</button>
+        <button type="button" class="chip" :aria-pressed="editing.kind === 'geoquiz'" @click="editing.kind = 'geoquiz'"><Icon name="pin" :size="16" /> Вгадай на карті</button>
       </div>
+      <template v-if="editing.kind === 'geoquiz'">
+        <label class="field"><span>Карта</span>
+          <select v-model="editing.geoquiz.map" required>
+            <optgroup v-for="(label, key) in GEO_GROUPS" :key="key" :label="label">
+              <option v-for="m in geoMaps.filter((x) => x.category === key)" :key="m.id" :value="m.id">{{ m.flag }} {{ m.title }} — {{ m.subtitle }}{{ m.enabled ? "" : " (вимкнено у вільній грі)" }}</option>
+            </optgroup>
+          </select>
+        </label>
+        <div class="grid grid-2">
+          <label class="field"><span>Рівень</span><select v-model="editing.geoquiz.difficulty"><option v-for="(label, key) in GEO_LEVELS" :key="key" :value="key">{{ label }}</option></select></label>
+          <label class="field"><span>Кількість спроб</span><input v-model.number="editing.geoquiz.attempts" type="number" min="1" max="20" inputmode="numeric"></label>
+        </div>
+        <p class="hint">Оцінка — за відсоток об’єктів, знайдених з першої спроби (100 % → 12). Кожна спроба — окрема робота в «Результатах».</p>
+      </template>
       <label v-if="editing.kind === 'test'" class="field"><span>Тест</span>
         <select v-model="editing.test" required><option :value="null" disabled>Оберіть тест…</option><option v-for="t in testOptions" :key="t._id" :value="t._id">{{ !subject ? `[${SUBJECT_SHORT[t.subject || "geography"]}] ` : "" }}{{ t.title }}{{ t.grade ? ` (${t.grade} кл.)` : "" }} — {{ t.questionCount }} зап.</option></select>
         <p v-if="!testOptions.length" class="hint">Спершу <RouterLink to="/admin/tests/new">створіть тест</RouterLink>.</p>
@@ -161,12 +185,12 @@ const targetLabel = (a) => {
         </select>
         <p v-if="editing.game" class="hint">{{ gameInfo(editing.game)?.description }} У грі беруть участь лише запитання з вибором відповіді; правильну відповідь учень бачить одразу, таймер тесту не діє. Оцінка й кількість спроб — як у тесті.</p>
       </label>
-      <label v-else class="field"><span>Контурна карта</span>
+      <label v-else-if="editing.kind === 'map'" class="field"><span>Контурна карта</span>
         <select v-model="editing.mapWork" required><option :value="null" disabled>Оберіть практичну роботу…</option><option v-for="m in mapWorks" :key="m._id" :value="m._id">{{ m.title }} — {{ MAPS[m.baseMap]?.title }}</option></select>
         <p v-if="!mapWorks.length" class="hint">Спершу <RouterLink to="/admin/maps">створіть практичну роботу</RouterLink>.</p>
       </label>
       <div class="grid grid-2">
-        <label class="field"><span>Назва для учнів (необов’язково)</span><input v-model="editing.title" type="text" maxlength="200" placeholder="за замовчуванням — назва тесту/карти"></label>
+        <label class="field"><span>Назва для учнів (необов’язково)</span><input v-model="editing.title" type="text" maxlength="200" placeholder="за замовчуванням — назва тесту чи карти"></label>
         <label class="field"><span>Примітка</span><input v-model="editing.note" type="text" maxlength="2000" placeholder="Напр.: повторіть § 12"></label>
       </div>
       <div class="grid grid-2">

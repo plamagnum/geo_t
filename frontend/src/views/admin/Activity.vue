@@ -21,7 +21,8 @@ const ACTIONS = {
   game_finish: "завершив гру",
   map_submit: "здав карту",
   arena: "перейшов в арену",
-  snippet: "відкрив код"
+  snippet: "відкрив код",
+  geoquiz: "вгадай на карті"
 };
 const BAD = new Set(["login_failed"]);
 

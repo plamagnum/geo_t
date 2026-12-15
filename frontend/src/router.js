@@ -9,6 +9,8 @@ const routes = [
   // Перехід в арену з квитком для входу (сама арена — за адресою /arena/).
   // «Код для уроку» за коротким кодом — лише для тих, хто увійшов.
   { path: "/c/:code", component: () => import("./views/SnippetView.vue"), meta: { user: true, title: "Код для уроку" } },
+  // «Вгадай на карті» (вільна гра і завдання вчителя ?a=<id>).
+  { path: "/geoquiz", component: () => import("./views/GeoQuiz.vue"), meta: { user: true, title: "Вгадай на карті" } },
   { path: "/go/arena", component: () => import("./views/GoArena.vue"), meta: { user: true, title: "Арена" } },
   {
     path: "/student",
@@ -45,6 +47,7 @@ const routes = [
       { path: "vault", component: () => import("./views/admin/Vault.vue"), meta: { title: "Сейф паролів" } },
       { path: "snippets", component: () => import("./views/admin/Snippets.vue"), meta: { title: "Код для уроку" } },
       { path: "snippets/:id", component: () => import("./views/admin/SnippetEdit.vue"), meta: { title: "Код для уроку" } },
+      { path: "geoquiz", component: () => import("./views/admin/GeoQuiz.vue"), meta: { title: "Вгадай на карті" } },
       { path: "arena", component: () => import("./views/admin/ArenaQuestions.vue"), meta: { title: "Запитання арени" } },
       { path: "activity", component: () => import("./views/admin/Activity.vue"), meta: { title: "Журнал входів" } },
       { path: "schools", component: () => import("./views/admin/Schools.vue"), meta: { title: "Школи й класи" } },

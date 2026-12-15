@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import { ensureAdmin, migrate } from "./seed.js";
 import { startActivityCleanup } from "./services/activity.js";
 import { ensureUploadDirs } from "./services/uploads.js";
+import { cleanupRuns } from "./services/geoquiz/runs.js";
 
 if (!config.jwtSecret) {
   console.error("JWT_SECRET не задано");
@@ -29,5 +30,7 @@ for (let attempt = 1; ; attempt += 1) {
 await ensureAdmin();
 await migrate();
 startActivityCleanup();
+// Покинуті вільні ігри «Вгадай на карті».
+setInterval(() => cleanupRuns().catch((err) => console.error("Очищення ігор:", err.message)), 6 * 3600_000).unref();
 const app = createApp();
 app.listen(config.port, () => console.log(`API слухає порт ${config.port}`));

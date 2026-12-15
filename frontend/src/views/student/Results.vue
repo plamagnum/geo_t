@@ -24,7 +24,10 @@ const average = computed(() => {
   const marks = results.value.map((r) => r.mark).filter((m) => m !== null && m !== undefined);
   return marks.length ? (marks.reduce((a, b) => a + b, 0) / marks.length).toFixed(1) : null;
 });
-const open = (r) => router.push(r.kind === "test" ? `/student/test/${r.id}` : `/student/map/${r.assignment}`);
+const open = (r) => {
+  if (r.kind === "geoquiz") return; // результат гри — оцінка; розбору немає
+  router.push(r.kind === "test" ? `/student/test/${r.id}` : `/student/map/${r.assignment}`);
+};
 </script>
 
 <template>
@@ -38,7 +41,7 @@ const open = (r) => router.push(r.kind === "test" ? `/student/test/${r.id}` : `/
       <tbody>
         <tr v-for="r in results" :key="r.id" class="clickable" @click="open(r)">
           <td><span class="subject-badge" :style="subjectStyle(r.subject)">{{ SUBJECTS[r.subject] }}</span> <b>{{ r.title }}</b><div v-if="r.comment" class="muted small">{{ r.comment }}</div></td>
-          <td data-label="Тип">{{ r.kind === "test" ? "Тест" : "Контурна карта" }}<template v-if="r.attempt > 1"> (спроба {{ r.attempt }})</template></td>
+          <td data-label="Тип">{{ r.kind === "test" ? "Тест" : r.kind === "geoquiz" ? "Вгадай на карті" : "Контурна карта" }}<template v-if="r.attempt > 1"> (спроба {{ r.attempt }})</template></td>
           <td data-label="Здано" class="nowrap">{{ dateTime(r.submittedAt) }}</td>
           <td data-label="Статус"><StatusBadge :status="r.status" :late="r.late" /></td>
           <td data-label="Оцінка"><MarkBadge :mark="r.mark" /></td>

@@ -9,6 +9,7 @@ import authRoutes from "./routes/auth.js";
 import studentRoutes from "./routes/student.js";
 import adminRoutes from "./routes/admin/index.js";
 import snippetRoutes from "./routes/snippets.js";
+import geoquizRoutes from "./routes/geoquiz.js";
 import { subjects } from "./services/subjects.js";
 import { arenaRoutes, internalArenaRoutes } from "./routes/arena.js";
 import { arenaEnabled } from "./services/arena.js";
@@ -53,6 +54,7 @@ export function createApp() {
   app.use("/api/auth", authRoutes);
   app.use("/api/student", requireRole("student"), studentRoutes);
   app.use("/api/snippets", requireUser, snippetRoutes);
+  app.use("/api/geoquiz", requireUser, geoquizRoutes);
   app.use("/api/admin", requireRole("admin"), adminRoutes);
   app.use("/api", (req, res) => res.status(404).json({ error: "Не знайдено" }));
   app.use(errorHandler);

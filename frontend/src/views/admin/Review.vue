@@ -9,6 +9,7 @@ import { MAPS } from "../../outline/maps.js";
 import { classLabel, SUBJECTS } from "../../lookups.js";
 import { gameLabel } from "../../games/index.js";
 import OutlineEditor from "../../components/OutlineEditor.vue";
+import GeoQuizMap from "../../components/GeoQuizMap.vue";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
 import Icon from "../../components/Icon.vue";
@@ -34,6 +35,24 @@ async function load() {
 }
 watch(() => route.params.id, load, { immediate: true });
 
+// «Вгадай на карті»: карта з позначками, які регіони знайдено з першої спроби.
+const geoMap = ref(null);
+const GEO_LEVELS = { easy: "легкий", normal: "середній", hard: "складний" };
+watch(() => sub.value?.geoquiz?.mapId, async (id) => {
+  geoMap.value = null;
+  if (id) try { geoMap.value = await api.get(`/api/geoquiz/maps/${encodeURIComponent(id)}`); } catch { /* карта недоступна */ }
+});
+const geoMissedNames = computed(() => {
+  const g = sub.value?.geoquiz;
+  if (!g || !g.missed) return [];
+  return g.missed.map((id) => g.labels[id]).filter(Boolean);
+});
+const geoNotFound = computed(() => {
+  const g = sub.value?.geoquiz;
+  if (!g || g.status === "playing") return [];
+  const solved = new Set(g.solved);
+  return Object.keys(g.labels).filter((id) => !solved.has(id)).map((id) => g.labels[id]);
+});
 const spent = computed(() => (sub.value?.submittedAt ? (new Date(sub.value.submittedAt) - new Date(sub.value.startedAt)) / 1000 : null));
 
 async function save(status) {
@@ -94,7 +113,7 @@ async function remove() {
       </div>
     </div>
     <p class="muted">
-      <b>{{ sub.student?.name }}</b> ({{ classLabel(sub.grade, sub.classLetter) }}<template v-if="sub.schoolName">, {{ sub.schoolName }}</template>, {{ sub.student?.login }}) · {{ SUBJECTS[sub.subject] }}, {{ sub.kind === "map" ? "контурна карта" : sub.game ? `гра ${gameLabel(sub.game)}` : "тест" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
+      <b>{{ sub.student?.name }}</b> ({{ classLabel(sub.grade, sub.classLetter) }}<template v-if="sub.schoolName">, {{ sub.schoolName }}</template>, {{ sub.student?.login }}) · {{ SUBJECTS[sub.subject] }}, {{ sub.kind === "map" ? "контурна карта" : sub.kind === "geoquiz" ? "вгадай на карті" : sub.game ? `гра ${gameLabel(sub.game)}` : "тест" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
       · здано {{ dateTime(sub.submittedAt) }}<template v-if="sub.assignment?.dueAt"> (термін {{ dateTime(sub.assignment.dueAt) }})</template>
       <template v-if="sub.kind === 'test' && spent !== null"> · витрачено {{ duration(spent) }}</template>
     </p>
@@ -127,6 +146,22 @@ async function remove() {
           </template>
         </template>
 
+        <!-- Вгадай на карті -->
+        <template v-else-if="sub.kind === 'geoquiz'">
+          <div v-if="!sub.geoquiz" class="alert alert-info">Дані гри не збереглися.</div>
+          <template v-else>
+            <div v-if="sub.geoquiz.status === 'playing'" class="alert alert-info">Учень ще грає.</div>
+            <div class="card" style="margin-bottom: 12px">
+              <p class="mb0"><b>{{ sub.geoquiz.title }}</b>, {{ GEO_LEVELS[sub.geoquiz.difficulty] }} рівень ·
+                {{ sub.geoquiz.status === "finished" ? "карту пройдено" : sub.geoquiz.status === "failed" ? "закінчилися життя" : "у процесі" }}</p>
+              <p class="mb0">Відгадано <b>{{ sub.geoquiz.solved.length }} з {{ sub.geoquiz.total }}</b>, з першої спроби — <b>{{ sub.geoquiz.firstTry }}</b> ({{ sub.geoquiz.percent }}%), помилок — <b>{{ sub.geoquiz.mistakes }}</b>, час — <b>{{ duration(sub.geoquiz.seconds) }}</b>.</p>
+              <p v-if="geoMissedNames.length" class="small mb0"><b>З помилкою:</b> {{ geoMissedNames.join(", ") }}</p>
+              <p v-if="geoNotFound.length" class="small mb0"><b>Не знайдено:</b> {{ geoNotFound.join(", ") }}</p>
+            </div>
+            <GeoQuizMap v-if="geoMap" :map="geoMap" :solved="sub.geoquiz.solved" :labels="sub.geoquiz.labels" :missed="sub.geoquiz.status === 'playing' ? null : sub.geoquiz.missed" disabled />
+          </template>
+        </template>
+
         <!-- Контурна карта -->
         <template v-else>
           <OutlineEditor :map-key="sub.mapWork?.baseMap || 'world'" :objects="sub.objects" read-only allow-answers allow-reference :palette="sub.mapWork?.palette" :export-name="`${sub.student?.name}, ${classLabel(sub.grade, sub.classLetter)} клас`" />
@@ -137,7 +172,7 @@ async function remove() {
       <aside class="stack">
         <div class="card stack">
           <h3>Оцінювання</h3>
-          <p v-if="sub.kind === 'test' && sub.score !== null" class="mb0">Автоматично: {{ sub.score }} з {{ sub.maxScore }} балів ({{ sub.percent }}%) → <MarkBadge :mark="sub.mark" /></p>
+          <p v-if="sub.kind !== 'map' && sub.score !== null" class="mb0">Автоматично: {{ sub.score }} з {{ sub.maxScore }} балів ({{ sub.percent }}%) → <MarkBadge :mark="sub.mark" /></p>
           <div>
             <span class="label">Оцінка (1–12)</span>
             <div class="chips">

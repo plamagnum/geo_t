@@ -35,6 +35,7 @@ const LINKS = [
   { to: "/admin/snippets", icon: "code", label: "Код для уроку" },
   { to: "/admin/arena", icon: "sword", label: "Запитання арени", arena: true },
   { to: "/admin/maps", icon: "map", label: "Контурні карти", feature: "maps" },
+  { to: "/admin/geoquiz", icon: "pin", label: "Вгадай на карті", feature: "maps" },
   { to: "/admin/topics", icon: "folder", label: "Теми" },
   { to: "/admin/subjects", icon: "book", label: "Предмети" },
   { group: "Інструменти" },

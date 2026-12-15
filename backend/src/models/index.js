@@ -13,3 +13,4 @@ export { Vault } from "./Vault.js";
 export { ArenaAnswer } from "./ArenaAnswer.js";
 export { Activity, ACTIVITY_ACTIONS } from "./Activity.js";
 export { Snippet, SNIPPET_LANGS } from "./Snippet.js";
+export { GeoQuizRun, GeoQuizSettings, GEOQUIZ_DIFFICULTIES } from "./GeoQuiz.js";

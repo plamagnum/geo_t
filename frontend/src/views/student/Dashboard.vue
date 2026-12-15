@@ -11,6 +11,7 @@ import MarkBadge from "../../components/MarkBadge.vue";
 import Icon from "../../components/Icon.vue";
 
 const router = useRouter();
+const LEVEL_NAMES = { easy: "легкий", normal: "середній", hard: "складний" };
 const items = ref([]);
 const loading = ref(true);
 const filter = ref("todo");
@@ -37,6 +38,7 @@ function state(a) {
   if (!l) return "new";
   if (l.status === "in_progress" || l.status === "returned") return "todo";
   if (a.kind === "test" && a.attempts.length < a.test.maxAttempts) return "retry";
+  if (a.kind === "geoquiz" && a.attempts.length < a.geoquiz.attempts) return "retry";
   return "done";
 }
 const isOverdue = (a) => a.dueAt && new Date(a.dueAt) < now.value;
@@ -48,6 +50,8 @@ const counts = computed(() => ({
 
 async function open(a) {
   if (a.kind === "map") return router.push(`/student/map/${a.id}`);
+  // «Вгадай на карті»: спроби вичерпано — вільна гра на тій самій карті.
+  if (a.kind === "geoquiz") return router.push(state(a) === "done" ? `/geoquiz?map=${a.geoquiz.map}&level=${a.geoquiz.difficulty}` : `/geoquiz?a=${a.id}`);
   const l = last(a);
   // Гра: виконана — розбір спроби, інакше — гра (таймера немає, підтвердження не потрібне).
   if (a.game) return router.push(state(a) === "done" && l?.status !== "in_progress" ? `/student/test/${l.id}` : `/student/game/${a.id}`);
@@ -76,6 +80,11 @@ function action(a) {
     if (l.status === "returned") return "Доопрацювати";
     return "Переглянути";
   }
+  if (a.kind === "geoquiz") {
+    if (l?.status === "in_progress") return "Продовжити";
+    if (s === "new") return "Грати";
+    return s === "retry" ? "Грати ще раз" : "Потренуватися";
+  }
   if (l?.status === "in_progress") return "Продовжити";
   if (s === "new") return a.game ? "Грати" : "Почати тест";
   if (s === "retry") return a.game ? "Грати ще раз" : "Пройти ще раз";
@@ -96,12 +105,12 @@ function action(a) {
   <div v-if="loading" class="empty">Завантаження…</div>
   <div v-else-if="!filtered.length" class="card empty">
     {{ filter === "todo" ? "Нових завдань немає. Можна потренуватися з контурними картами!" : "Ще немає виконаних завдань." }}
-    <div v-if="filter === 'todo'" class="mt"><RouterLink class="btn" to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink></div>
+    <div v-if="filter === 'todo'" class="mt row" style="justify-content: center"><RouterLink class="btn" to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink><RouterLink class="btn" to="/geoquiz"><Icon name="pin" :size="18" /> Вгадай на карті</RouterLink></div>
   </div>
   <div v-else class="task-list">
     <article v-for="a in filtered" :key="a.id" class="task" :class="[`kind-${a.kind}`, { overdue: isOverdue(a) && state(a) !== 'done' }]">
       <div class="row between">
-        <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "Контурна карта" : a.game ? `Гра ${gameLabel(a.game)}` : "Тест" }}</span>
+        <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "Контурна карта" : a.kind === "geoquiz" ? "📍 Вгадай на карті" : a.game ? `Гра ${gameLabel(a.game)}` : "Тест" }}</span>
         <StatusBadge v-if="last(a)" :status="last(a).status" :late="last(a).late" />
       </div>
       <h3><span class="subject-badge" :style="subjectStyle(a.subject)">{{ SUBJECTS[a.subject] }}</span> {{ a.title }}</h3>
@@ -112,6 +121,10 @@ function action(a) {
           <span>{{ a.test.questionCount }} {{ plural(a.test.questionCount, "запитання", "запитання", "запитань") }}</span>
           <span v-if="!a.game">{{ timerLabel(a.test.timer) }}</span>
           <span v-if="a.test.maxAttempts > 1">спроб: {{ a.attempts.length }}/{{ a.test.maxAttempts }}</span>
+        </template>
+        <template v-if="a.kind === 'geoquiz'">
+          <span>рівень: {{ LEVEL_NAMES[a.geoquiz.difficulty] }}</span>
+          <span>спроб: {{ a.attempts.length }}/{{ a.geoquiz.attempts }}</span>
         </template>
       </div>
       <p v-if="last(a)?.comment" class="small mb0"><b>Коментар учителя:</b> {{ last(a).comment }}</p>

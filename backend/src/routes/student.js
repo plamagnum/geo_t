@@ -1,7 +1,7 @@
 import { Router } from "express";
 import express from "express";
 import { z } from "zod";
-import { Assignment, Submission, Test, MapWork, Question } from "../models/index.js";
+import { Assignment, Submission, Test, MapWork, Question, GeoQuizRun } from "../models/index.js";
 import { ah, parse, HttpError, notFound } from "../middleware/errors.js";
 import { assignmentFilterFor, isAssignmentVisible, snapshot } from "../services/visibility.js";
 import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf } from "../services/attempts.js";
@@ -10,6 +10,7 @@ import { readProject, analyzeProject, MAX_SB3_BYTES } from "../services/scratch.
 import { gameView, answerGame, hintGame, finishGame, GAME_HINTS } from "../services/games.js";
 import notesRoutes from "./notes.js";
 import { logActivity, touchClient } from "../services/activity.js";
+import { startRun, runView, getSettings, mapTitle } from "../services/geoquiz/runs.js";
 
 const router = Router();
 
@@ -36,6 +37,7 @@ router.get("/assignments", ah(async (req, res) => {
     .populate("mapWork", "title baseMap palette instructions tasks maxScore")
     .sort({ dueAt: 1, createdAt: -1 });
   const subs = await Submission.find({ student: req.user._id, assignment: { $in: assignments.map((a) => a._id) } }).sort({ attempt: 1 });
+  const settings = await getSettings();
   const byAssignment = new Map();
   subs.forEach((s) => {
     const key = String(s.assignment);
@@ -45,10 +47,10 @@ router.get("/assignments", ah(async (req, res) => {
   res.json({
     now,
     assignments: assignments
-      .filter((a) => (a.kind === "test" ? a.test : a.mapWork))
+      .filter((a) => (a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : a.geoquiz))
       .map((a) => {
         const list = byAssignment.get(String(a._id)) || [];
-        const source = a.kind === "test" ? a.test : a.mapWork;
+        const source = a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : { title: mapTitle(settings, a.geoquiz.map) };
         const hidden = a.kind === "test" && a.test.settings.showResults === "none";
         return {
           id: a._id,
@@ -68,6 +70,7 @@ router.get("/assignments", ah(async (req, res) => {
             maxAttempts: a.test.settings.maxAttempts
           } : undefined,
           mapWork: a.kind === "map" ? { title: a.mapWork.title, baseMap: a.mapWork.baseMap } : undefined,
+          geoquiz: a.kind === "geoquiz" ? { map: a.geoquiz.map, difficulty: a.geoquiz.difficulty, attempts: a.geoquiz.attempts } : undefined,
           attempts: list.map((s) => (hidden ? { ...summary(s), mark: null, percent: null } : summary(s)))
         };
       })
@@ -300,15 +303,42 @@ router.post("/assignments/:id/map/submit", bigJson, ah(async (req, res) => {
   res.json(mapView(assignment, mapWork, sub));
 }));
 
+// ----------------------------------------------------- Вгадай на карті
+// Кожна спроба — окрема робота з оцінкою за відсоток регіонів, відгаданих з першої спроби.
+router.post("/assignments/:id/geoquiz", ah(async (req, res) => {
+  const assignment = await loadVisibleAssignment(req);
+  if (assignment.kind !== "geoquiz" || !assignment.geoquiz) throw new HttpError(400, "Це завдання не «Вгадай на карті»");
+  const settings = await getSettings();
+  const title = assignment.title || mapTitle(settings, assignment.geoquiz.map);
+  const meta = { title, attempts: assignment.geoquiz.attempts, note: assignment.note, dueAt: assignment.dueAt };
+  const open = await GeoQuizRun.findOne({ assignment: assignment._id, user: req.user._id, status: "playing" });
+  if (open) return res.json({ assignment: { ...meta, used: await Submission.countDocuments({ assignment: assignment._id, student: req.user._id }) }, run: runView(open) });
+  if (assignment.dueAt && assignment.dueAt < new Date() && !assignment.allowLate) throw new HttpError(403, "Термін здачі минув");
+  const used = await Submission.countDocuments({ assignment: assignment._id, student: req.user._id });
+  if (used >= assignment.geoquiz.attempts) throw new HttpError(409, "Спроби вичерпано");
+  const sub = await Submission.create({ assignment: assignment._id, kind: "geoquiz", ...snapshot(req.user, assignment), attempt: used + 1 });
+  let run;
+  try {
+    run = await startRun(req.user, assignment.geoquiz.map, assignment.geoquiz.difficulty, { assignment, submission: sub });
+  } catch (err) {
+    await sub.deleteOne();
+    throw err;
+  }
+  logActivity(req, "geoquiz", { assignment, submission: sub, title });
+  await touchClient(sub, req);
+  res.json({ assignment: { ...meta, used: used + 1 }, run: runView(run) });
+}));
+
 // ------------------------------------------------------------ Мої результати
 router.get("/results", ah(async (req, res) => {
   const subs = await Submission.find({ student: req.user._id, status: { $ne: "in_progress" } })
     .populate({ path: "assignment", populate: [{ path: "test", select: "title settings.showResults" }, { path: "mapWork", select: "title" }] })
     .sort({ submittedAt: -1 });
+  const settings = await getSettings();
   res.json({
     results: subs.filter((s) => s.assignment).map((s) => {
       const a = s.assignment;
-      const source = a.kind === "test" ? a.test : a.mapWork;
+      const source = a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : { title: mapTitle(settings, a.geoquiz?.map) };
       const hidden = a.kind === "test" && a.test?.settings?.showResults === "none";
       return {
         ...summary(s),

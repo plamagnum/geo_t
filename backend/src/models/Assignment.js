@@ -2,11 +2,20 @@ import mongoose from "mongoose";
 import { hasSubject, defaultSubjectKey } from "../services/subjects.js";
 
 const assignmentSchema = new mongoose.Schema({
-  kind: { type: String, enum: ["test", "map"], required: true },
+  kind: { type: String, enum: ["test", "map", "geoquiz"], required: true },
   test: { type: mongoose.Schema.Types.ObjectId, ref: "Test", default: null },
   mapWork: { type: mongoose.Schema.Types.ObjectId, ref: "MapWork", default: null },
   // Формат тесту: порожньо — звичайний тест, інакше ключ гри (тека frontend/src/games/<ключ>/).
   game: { type: String, default: "", match: /^[a-z0-9_-]{0,50}$/ },
+  // «Вгадай на карті»: карта, рівень складності й кількість спроб (кожна спроба — окрема робота з оцінкою).
+  geoquiz: {
+    type: new mongoose.Schema({
+      map: { type: String, required: true },
+      difficulty: { type: String, enum: ["easy", "normal", "hard"], default: "normal" },
+      attempts: { type: Number, default: 3, min: 1, max: 20 }
+    }, { _id: false }),
+    default: undefined
+  },
   // Предмет береться з тесту (контурні карти — предмет, у якого ввімкнено карти).
   subject: { type: String, default: defaultSubjectKey, index: true, validate: { validator: hasSubject, message: "Невідомий предмет" } },
   title: { type: String, default: "", maxlength: 200 },

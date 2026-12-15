@@ -17,6 +17,7 @@ import subjects from "./subjects.js";
 import arenaQuestions from "./arenaQuestions.js";
 import activity from "./activity.js";
 import snippets from "./snippets.js";
+import geoquiz from "./geoquiz.js";
 
 const router = Router();
 
@@ -35,6 +36,7 @@ router.use("/subjects", subjects);
 router.use("/arena-questions", arenaQuestions);
 router.use("/activity", activity);
 router.use("/snippets", snippets);
+router.use("/geoquiz", geoquiz);
 
 router.post("/uploads", imageUpload.single("file"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Файл не отримано" });

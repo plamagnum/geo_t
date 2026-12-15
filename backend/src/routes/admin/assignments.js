@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Assignment, Submission, Test, MapWork, User, School } from "../../models/index.js";
+import { Assignment, Submission, Test, MapWork, User, School, GeoQuizRun, GEOQUIZ_DIFFICULTIES } from "../../models/index.js";
+import { MAPS_CONFIG } from "../../services/geoquiz/config.js";
 import { audienceFilter } from "../../services/visibility.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
@@ -11,7 +12,12 @@ import { mapSubjectKey } from "../../services/subjects.js";
 const router = Router();
 const date = z.union([z.coerce.date(), z.literal(""), z.null()]).optional().transform((v) => (v ? v : null));
 const schema = z.object({
-  kind: z.enum(["test", "map"]),
+  kind: z.enum(["test", "map", "geoquiz"]),
+  geoquiz: z.object({
+    map: z.string().max(40).refine((m) => Boolean(MAPS_CONFIG[m]), "невідома карта"),
+    difficulty: z.enum(GEOQUIZ_DIFFICULTIES).default("normal"),
+    attempts: z.coerce.number().int().min(1).max(20).default(3)
+  }).nullable().optional(),
   test: optionalId,
   mapWork: optionalId,
   // Формат тесту: порожньо — звичайний тест, інакше ключ гри (теки frontend/src/games/).
@@ -33,6 +39,7 @@ const schema = z.object({
 }).superRefine((v, ctx) => {
   if (v.kind === "test" && !v.test) ctx.addIssue({ code: "custom", path: ["test"], message: "оберіть тест" });
   if (v.kind === "map" && !v.mapWork) ctx.addIssue({ code: "custom", path: ["mapWork"], message: "оберіть контурну карту" });
+  if (v.kind === "geoquiz" && !v.geoquiz) ctx.addIssue({ code: "custom", path: ["geoquiz"], message: "оберіть карту вікторини" });
   if (!v.targets.classes.length && !v.targets.students.length) ctx.addIssue({ code: "custom", path: ["targets"], message: "оберіть класи або учнів" });
   if (v.availableFrom && v.dueAt && v.dueAt < v.availableFrom) ctx.addIssue({ code: "custom", path: ["dueAt"], message: "термін здачі раніше за початок" });
 });
@@ -44,12 +51,19 @@ async function prepare(body) {
     if (!test) throw notFound("Тест");
     data.subject = test.subject || "geography";
     data.mapWork = null;
-  } else {
+  } else if (data.kind === "map") {
     data.subject = mapSubjectKey();
     data.game = "";
     if (!(await MapWork.exists({ _id: data.mapWork }))) throw notFound("Контурну карту");
     data.test = null;
+  } else {
+    // «Вгадай на карті» — предмет, у якого ввімкнено контурні карти (географія).
+    data.subject = mapSubjectKey();
+    data.game = "";
+    data.test = null;
+    data.mapWork = null;
   }
+  if (data.kind !== "geoquiz") data.geoquiz = undefined;
   const students = await User.countDocuments({ _id: { $in: data.targets.students }, role: "student" });
   if (students !== data.targets.students.length) throw new HttpError(400, "Серед обраних є неіснуючі учні");
   const schoolIds = [...new Set(data.targets.classes.map((c) => c.school))];
@@ -118,8 +132,9 @@ router.put("/:id", ah(async (req, res) => {
   const data = await prepare(req.body);
   const existing = await Assignment.findById(req.params.id);
   if (!existing) throw notFound("Завдання");
-  if ((existing.test && String(existing.test) !== String(data.test)) || (existing.mapWork && String(existing.mapWork) !== String(data.mapWork))) {
-    if (await Submission.exists({ assignment: existing._id })) throw new HttpError(409, "Учні вже почали роботу — тест або карту змінити не можна");
+  const geoChanged = existing.kind === "geoquiz" && (data.kind !== "geoquiz" || existing.geoquiz?.map !== data.geoquiz?.map || existing.geoquiz?.difficulty !== data.geoquiz?.difficulty);
+  if (geoChanged || (existing.test && String(existing.test) !== String(data.test)) || (existing.mapWork && String(existing.mapWork) !== String(data.mapWork))) {
+    if (await Submission.exists({ assignment: existing._id })) throw new HttpError(409, "Учні вже почали роботу — тест, карту чи рівень змінити не можна");
   }
   existing.set(data);
   await existing.save();
@@ -132,6 +147,7 @@ router.delete("/:id", ah(async (req, res) => {
   const subs = await Submission.find({ assignment: assignment._id }).select("mapImage items.text");
   await Promise.all(subs.flatMap(submissionFiles).map(removeUpload));
   await Submission.deleteMany({ assignment: assignment._id });
+  await GeoQuizRun.deleteMany({ assignment: assignment._id });
   res.json({ ok: true, removedSubmissions: subs.length });
 }));
 

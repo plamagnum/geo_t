@@ -1,7 +1,9 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
-import { Submission, Question, Assignment, Test, MapWork, User } from "../../models/index.js";
+import { Submission, Question, Assignment, Test, MapWork, User, GeoQuizRun } from "../../models/index.js";
+import { MAPS_CONFIG } from "../../services/geoquiz/config.js";
+import { runView } from "../../services/geoquiz/runs.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { syncAttempt } from "../../services/attempts.js";
 import { questionView, scoreQuestion } from "../../services/questionTypes.js";
@@ -69,7 +71,7 @@ const row = (s, names = new Map()) => ({
   grade: s.grade,
   classLetter: s.classLetter || "",
   student: s.student ? { id: s.student._id, name: s.student.name, login: s.student.login, grade: s.student.grade, classLetter: s.student.classLetter } : null,
-  assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title, dueAt: s.assignment.dueAt } : null,
+  assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title || MAPS_CONFIG[s.assignment.geoquiz?.map]?.title, dueAt: s.assignment.dueAt } : null,
   startedAt: s.startedAt,
   submittedAt: s.submittedAt,
   late: s.late,
@@ -88,7 +90,7 @@ const row = (s, names = new Map()) => ({
 
 const populateList = (query) => query
   .populate("student", "name login grade classLetter")
-  .populate({ path: "assignment", select: "title dueAt test mapWork", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
+  .populate({ path: "assignment", select: "title dueAt test mapWork geoquiz", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
 
 router.get("/", ah(async (req, res) => {
   await finalizeExpired();
@@ -118,7 +120,7 @@ router.get("/export.csv", ah(async (req, res) => {
   subs.forEach((s) => {
     const r = row(s, names);
     lines.push([
-      r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : "контурна карта", r.attempt,
+      r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : r.kind === "geoquiz" ? "вгадай на карті" : "контурна карта", r.attempt,
       statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment,
       [...new Set((s.clients || []).map((c) => c.ip))].join(", "), r.devices || ""
     ].map(esc).join(";"));
@@ -147,6 +149,10 @@ router.get("/:id", ah(async (req, res) => {
         points: item.points ?? q?.points
       };
     });
+  } else if (sub.kind === "geoquiz") {
+    // Хід гри: скільки відгадано з першої спроби, помилки, час і регіони з помилками.
+    const run = await GeoQuizRun.findOne({ submission: sub._id });
+    result.geoquiz = run ? { ...runView(run), title: MAPS_CONFIG[run.mapId]?.title || run.mapId } : null;
   } else {
     const assignment = await Assignment.findById(sub.assignment._id).select("mapWork");
     result.mapWork = assignment && await MapWork.findById(assignment.mapWork).lean();
@@ -164,7 +170,7 @@ router.patch("/:id", ah(async (req, res) => {
   }), req.body);
   const sub = await Submission.findById(req.params.id);
   if (!sub) throw notFound("Роботу");
-  if (sub.status === "in_progress" && sub.kind === "test") throw new HttpError(409, "Учень ще виконує тест");
+  if (sub.status === "in_progress" && sub.kind !== "map") throw new HttpError(409, "Учень ще виконує завдання");
   if (data.mark !== undefined) sub.mark = data.mark;
   if (data.comment !== undefined) sub.comment = data.comment;
   if (data.status) sub.status = data.status;
@@ -206,6 +212,7 @@ router.delete("/:id", ah(async (req, res) => {
   const sub = await Submission.findByIdAndDelete(req.params.id);
   if (!sub) throw notFound("Роботу");
   await Promise.all(submissionFiles(sub).map(removeUpload));
+  await GeoQuizRun.deleteMany({ submission: sub._id });
   res.json({ ok: true });
 }));
 
