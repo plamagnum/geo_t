@@ -3,7 +3,7 @@ import { ref, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, subjectStyle } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, subjectStyle, FINAL_MARK_SHORT } from "../../lookups.js";
 import { timerLabel } from "../../format.js";
 import Icon from "../../components/Icon.vue";
 
@@ -54,7 +54,7 @@ async function remove(t) {
           <td data-label="Клас">{{ t.grade || "—" }}</td>
           <td data-label="Запитань">{{ t.questionCount }}</td>
           <td data-label="Час" class="small">{{ timer(t) }}</td>
-          <td data-label="Спроб">{{ t.settings.maxAttempts }}</td>
+          <td data-label="Спроб">{{ t.settings.maxAttempts }}<span v-if="t.settings.maxAttempts > 1" class="muted small"> · {{ FINAL_MARK_SHORT[t.settings.finalMark || "average"] }}</span></td>
           <td class="actions" @click.stop>
             <RouterLink class="btn btn-sm" :to="`/admin/assignments?new=1&test=${t._id}`"><Icon name="send" :size="16" /> Видати</RouterLink>
             <button class="btn btn-sm btn-icon" type="button" title="Копія" @click="duplicate(t)"><Icon name="copy" :size="16" /></button>

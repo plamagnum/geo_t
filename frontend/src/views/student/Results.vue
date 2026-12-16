@@ -1,5 +1,5 @@
 <script setup>
-import { SUBJECTS, subjectStyle } from "../../lookups.js";
+import { SUBJECTS, subjectStyle, FINAL_MARK_SHORT } from "../../lookups.js";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { api } from "../../api.js";
@@ -10,20 +10,31 @@ import MarkBadge from "../../components/MarkBadge.vue";
 
 const router = useRouter();
 const results = ref([]);
+const finals = ref([]);
 const loading = ref(true);
 onMounted(async () => {
   try {
-    results.value = (await api.get("/api/student/results")).results;
+    const res = await api.get("/api/student/results");
+    results.value = res.results;
+    finals.value = res.finals || [];
   } catch (e) {
     notifyError(e);
   } finally {
     loading.value = false;
   }
 });
+// Середня — з підсумкових оцінок: завдання з кількома спробами рахується один раз.
 const average = computed(() => {
-  const marks = results.value.map((r) => r.mark).filter((m) => m !== null && m !== undefined);
+  const marks = finals.value.map((f) => f.mark).filter((m) => m !== null && m !== undefined);
   return marks.length ? (marks.reduce((a, b) => a + b, 0) / marks.length).toFixed(1) : null;
 });
+// Підсумок показуємо в рядку останньої спроби завдання.
+const lastAttempt = computed(() => {
+  const map = new Map();
+  results.value.forEach((r) => { if (!map.has(r.assignment) || map.get(r.assignment).attempt < r.attempt) map.set(r.assignment, r); });
+  return new Set([...map.values()].map((r) => r.id));
+});
+const showFinal = (r) => r.final && r.final.attempts > 1 && lastAttempt.value.has(r.id);
 const open = (r) => {
   if (r.kind === "geoquiz") return; // результат гри — оцінка; розбору немає
   router.push(r.kind === "test" ? `/student/test/${r.id}` : `/student/map/${r.assignment}`);
@@ -44,7 +55,7 @@ const open = (r) => {
           <td data-label="Тип">{{ r.kind === "test" ? "Тест" : r.kind === "geoquiz" ? "Вгадай на карті" : "Контурна карта" }}<template v-if="r.attempt > 1"> (спроба {{ r.attempt }})</template></td>
           <td data-label="Здано" class="nowrap">{{ dateTime(r.submittedAt) }}</td>
           <td data-label="Статус"><StatusBadge :status="r.status" :late="r.late" /></td>
-          <td data-label="Оцінка"><MarkBadge :mark="r.mark" /></td>
+          <td data-label="Оцінка"><MarkBadge :mark="r.mark" /><div v-if="showFinal(r)" class="small nowrap" style="margin-top: 4px">підсумкова <MarkBadge :mark="r.final.mark" /> <span class="muted">{{ FINAL_MARK_SHORT[r.final.mode] }} з {{ r.final.count }}</span></div></td>
         </tr>
       </tbody>
     </table>

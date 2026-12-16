@@ -6,6 +6,7 @@ import { MAPS_CONFIG } from "../../services/geoquiz/config.js";
 import { runView } from "../../services/geoquiz/runs.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { syncAttempt } from "../../services/attempts.js";
+import { finalsFor, averageOfFinals, FINAL_MARK_LABELS } from "../../services/finalMarks.js";
 import { questionView, scoreQuestion } from "../../services/questionTypes.js";
 import { toMark } from "../../services/scoring.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
@@ -106,13 +107,71 @@ router.get("/", ah(async (req, res) => {
   res.json({ submissions: subs.map((s) => row(s, names)), total, page, limit, average: summary[0]?.avg ? Math.round(summary[0].avg * 10) / 10 : null, toCheck: summary[0]?.toCheck || 0 });
 }));
 
+// Підсумкові оцінки: один рядок на учня й завдання, з усіма спробами.
+const kindLabel = (r) => (r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : r.kind === "geoquiz" ? "вгадай на карті" : "контурна карта");
+
+async function finalRows(query) {
+  const subs = await populateList(Submission.find(filterFrom(query))).sort({ attempt: 1 }).limit(20000);
+  const groups = await finalsFor(subs);
+  const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
+  const rows = [...groups.values()].map((g) => {
+    const first = row(g.subs[0], names);
+    const last = g.subs[g.subs.length - 1];
+    return {
+      id: `${g.student}:${g.assignment}`,
+      kind: first.kind,
+      game: first.game,
+      subject: first.subject,
+      school: first.school,
+      schoolName: first.schoolName,
+      grade: last.grade,
+      classLetter: last.classLetter || "",
+      student: first.student,
+      assignment: first.assignment,
+      submittedAt: g.subs.reduce((d, s) => (s.submittedAt && (!d || s.submittedAt > d) ? s.submittedAt : d), null),
+      attempts: g.subs.map((s) => ({ id: s._id, attempt: s.attempt, status: s.status, mark: s.mark, late: s.late, submittedAt: s.submittedAt })),
+      mode: g.mode,
+      final: g.final
+    };
+  });
+  const collator = new Intl.Collator("uk");
+  rows.sort((a, b) => a.grade - b.grade || collator.compare(a.classLetter, b.classLetter)
+    || collator.compare(a.student?.name || "", b.student?.name || "") || collator.compare(a.assignment?.title || "", b.assignment?.title || ""));
+  return { rows, average: averageOfFinals(groups.values()) };
+}
+
+router.get("/finals", ah(async (req, res) => {
+  await finalizeExpired();
+  const { limit, skip, page } = pageParams(req.query, 500);
+  const { rows, average } = await finalRows(req.query);
+  res.json({ rows: rows.slice(skip, skip + limit), total: rows.length, page, limit, average });
+}));
+
 // CSV для Excel (роздільник «;», BOM для кирилиці).
+const csvEscape = (v) => {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const sendCsv = (res, lines, name) => {
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
+  res.send(`\ufeff${lines.join("\r\n")}`);
+};
+
+router.get("/finals.csv", ah(async (req, res) => {
+  const { rows } = await finalRows(req.query);
+  const lines = [["Учень", "Логін", "Школа", "Клас", "Предмет", "Завдання", "Тип", "Спроб", "Оцінки за спроби", "Підсумок", "Середнє точно", "Підсумкова оцінка"].join(";")];
+  rows.forEach((r) => {
+    lines.push([
+      r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, kindLabel(r),
+      r.attempts.length, r.attempts.map((a) => a.mark ?? "—").join(", "), FINAL_MARK_LABELS[r.mode], r.final ? String(r.final.exact).replace(".", ",") : "", r.final?.mark ?? ""
+    ].map(csvEscape).join(";"));
+  });
+  sendCsv(res, lines, "final-marks.csv");
+}));
+
 router.get("/export.csv", ah(async (req, res) => {
   const subs = await populateList(Submission.find(filterFrom(req.query))).sort({ grade: 1, submittedAt: -1 }).limit(10000);
-  const esc = (v) => {
-    const s = v === null || v === undefined ? "" : String(v);
-    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
   const fmt = (d) => (d ? new Date(d).toLocaleString("uk-UA", { timeZone: process.env.TZ || "Europe/Kyiv" }) : "");
   const statuses = { submitted: "на перевірці", checked: "перевірено", returned: "повернено", in_progress: "виконується" };
   const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
@@ -120,14 +179,12 @@ router.get("/export.csv", ah(async (req, res) => {
   subs.forEach((s) => {
     const r = row(s, names);
     lines.push([
-      r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : r.kind === "geoquiz" ? "вгадай на карті" : "контурна карта", r.attempt,
+      r.student?.name, r.student?.login, r.schoolName, `${r.grade}${r.classLetter ? `-${r.classLetter}` : ""}`, subjectTitle(r.subject), r.assignment?.title, kindLabel(r), r.attempt,
       statuses[r.status], fmt(r.submittedAt), r.late ? "так" : "", r.score !== null ? `${r.score}/${r.maxScore}` : "", r.percent ?? "", r.mark ?? "", r.comment,
       [...new Set((s.clients || []).map((c) => c.ip))].join(", "), r.devices || ""
-    ].map(esc).join(";"));
+    ].map(csvEscape).join(";"));
   });
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", "attachment; filename=\"results.csv\"");
-  res.send(`﻿${lines.join("\r\n")}`);
+  sendCsv(res, lines, "results.csv");
 }));
 
 router.get("/:id", ah(async (req, res) => {

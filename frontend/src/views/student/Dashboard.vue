@@ -1,5 +1,5 @@
 <script setup>
-import { SUBJECTS, subjectStyle } from "../../lookups.js";
+import { SUBJECTS, subjectStyle, FINAL_MARKS, FINAL_MARK_SHORT } from "../../lookups.js";
 import { gameLabel } from "../../games/index.js";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
@@ -33,6 +33,8 @@ async function load() {
 }
 
 const last = (a) => a.attempts[a.attempts.length - 1];
+const markList = (a) => a.attempts.filter((s) => s.mark !== null && s.mark !== undefined).map((s) => s.mark).join(", ");
+const finalTitle = (a) => `Підсумкова оцінка — ${FINAL_MARKS[a.final.mode]}${a.final.mode === "average" ? ` (${String(a.final.exact).replace(".", ",")})` : ""}${a.final.pending ? ". Частину спроб ще перевіряє вчитель." : ""}`;
 function state(a) {
   const l = last(a);
   if (!l) return "new";
@@ -129,10 +131,19 @@ function action(a) {
       </div>
       <p v-if="last(a)?.comment" class="small mb0"><b>Коментар учителя:</b> {{ last(a).comment }}</p>
       <div class="foot">
-        <MarkBadge v-if="last(a) && last(a).mark !== null" :mark="last(a).mark" />
+        <!-- Кілька спроб — підсумкова оцінка (середня, найкраща чи остання — як задав учитель). -->
+        <span v-if="a.final && a.final.attempts > 1" class="final-mark" :title="finalTitle(a)">
+          <span class="muted small">Підсумкова</span> <MarkBadge :mark="a.final.mark" />
+          <span class="muted small">{{ FINAL_MARK_SHORT[a.final.mode] }} з {{ a.final.count }}: {{ markList(a) }}</span>
+        </span>
+        <MarkBadge v-else-if="last(a) && last(a).mark !== null" :mark="last(a).mark" />
         <span class="spacer" />
         <button class="btn" :class="{ 'btn-primary': state(a) !== 'done' }" type="button" :disabled="starting === a.id || (isOverdue(a) && !a.allowLate && state(a) === 'new')" @click="open(a)">{{ action(a) }}</button>
       </div>
     </article>
   </div>
 </template>
+
+<style scoped>
+.final-mark { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+</style>

@@ -20,6 +20,7 @@ const schema = z.object({
     shuffleOptions: z.boolean().default(true),
     showResults: z.enum(["none", "score", "full"]).default("score"),
     maxAttempts: z.coerce.number().int().min(1).max(20).default(1),
+    finalMark: z.enum(["average", "best", "last"]).default("average"),
     protectText: z.boolean().default(true)
   }).default({})
 });

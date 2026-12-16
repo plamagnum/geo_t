@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadSchools, schools, classLabel, subjectStyle } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadSchools, schools, classLabel, subjectStyle, FINAL_MARKS, FINAL_MARK_SHORT } from "../../lookups.js";
 import { dateTime, toLocalInput } from "../../format.js";
 import { MAPS } from "../../outline/maps.js";
 import Modal from "../../components/Modal.vue";
@@ -35,6 +35,7 @@ async function loadSources() {
 
 watch(subject, load);
 // Тести поточного предмета (контурні карти — лише для предметів, де їх увімкнено).
+const chosenTest = computed(() => tests.value.find((t) => t._id === editing.value?.test));
 const testOptions = computed(() => tests.value.filter((t) => !subject.value || (t.subject || "geography") === subject.value || t._id === editing.value?.test));
 const mapsAllowed = computed(() => !subject.value || hasFeature(subject.value, "maps"));
 
@@ -51,7 +52,7 @@ function edit(a, preset = {}) {
   if (a) {
     editing.value = {
       _id: a._id, kind: a.kind, test: a.test?._id || null, mapWork: a.mapWork?._id || null, game: a.game || "", title: a.title, note: a.note,
-      geoquiz: a.geoquiz ? { ...a.geoquiz } : { map: "ukraine", difficulty: "normal", attempts: 3 },
+      geoquiz: a.geoquiz ? { ...a.geoquiz } : { map: "ukraine", difficulty: "normal", attempts: 3, finalMark: "average" },
       targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) },
       availableFrom: toLocalInput(a.availableFrom), dueAt: toLocalInput(a.dueAt), allowLate: a.allowLate, active: a.active
     };
@@ -60,7 +61,7 @@ function edit(a, preset = {}) {
     week.setHours(23, 59, 0, 0);
     editing.value = {
       kind: preset.mapWork ? "map" : preset.geoquiz ? "geoquiz" : "test", test: preset.test || null, mapWork: preset.mapWork || null, game: "", title: "", note: "",
-      geoquiz: { map: preset.geoquiz || "ukraine", difficulty: "normal", attempts: 3 },
+      geoquiz: { map: preset.geoquiz || "ukraine", difficulty: "normal", attempts: 3, finalMark: "average" },
       targets: { classes: [], students: [] }, availableFrom: "", dueAt: toLocalInput(week), allowLate: true, active: true
     };
     const source = preset.test ? tests.value.find((t) => t._id === preset.test) : mapWorks.value.find((m) => m._id === preset.mapWork);
@@ -136,7 +137,7 @@ const targetLabel = (a) => {
             <span v-if="!subject" class="subject-badge" :style="subjectStyle(a.subject)" :title="SUBJECTS[a.subject]">{{ SUBJECT_SHORT[a.subject] }}</span>
             <b> {{ titleOf(a) }}</b>
             <div v-if="a.kind === 'map'" class="muted small">{{ MAPS[a.mapWork?.baseMap]?.title }}</div>
-            <div v-if="a.kind === 'geoquiz'" class="muted small">{{ { easy: "легкий", normal: "середній", hard: "складний" }[a.geoquiz?.difficulty] }} рівень · спроб: {{ a.geoquiz?.attempts }}</div>
+            <div v-if="a.kind === 'geoquiz'" class="muted small">{{ { easy: "легкий", normal: "середній", hard: "складний" }[a.geoquiz?.difficulty] }} рівень · спроб: {{ a.geoquiz?.attempts }}<template v-if="a.geoquiz?.attempts > 1"> · підсумкова {{ FINAL_MARK_SHORT[a.geoquiz.finalMark || "average"] }}</template></div>
             <div v-if="!a.active" class="muted small">приховано від учнів</div>
           </td>
           <td data-label="Кому" class="small">{{ targetLabel(a) }}</td>
@@ -170,13 +171,17 @@ const targetLabel = (a) => {
         </label>
         <div class="grid grid-2">
           <label class="field"><span>Рівень</span><select v-model="editing.geoquiz.difficulty"><option v-for="(label, key) in GEO_LEVELS" :key="key" :value="key">{{ label }}</option></select></label>
-          <label class="field"><span>Кількість спроб</span><input v-model.number="editing.geoquiz.attempts" type="number" min="1" max="20" inputmode="numeric"></label>
+          <label class="field"><span>Кількість спроб (1–20)</span><input v-model.number="editing.geoquiz.attempts" type="number" min="1" max="20" inputmode="numeric"></label>
         </div>
-        <p class="hint">Оцінка — за відсоток об’єктів, знайдених з першої спроби (100 % → 12). Кожна спроба — окрема робота в «Результатах».</p>
+        <label v-if="editing.geoquiz.attempts > 1" class="field"><span>Підсумкова оцінка</span>
+          <select v-model="editing.geoquiz.finalMark"><option v-for="(label, key) in FINAL_MARKS" :key="key" :value="key">{{ label[0].toUpperCase() + label.slice(1) }}</option></select>
+        </label>
+        <p class="hint">Оцінка — за відсоток об’єктів, знайдених з першої спроби (100 % → 12). Кожна спроба — окрема робота в «Результатах», а підсумкова — у «Результатах» → «Підсумкові оцінки».</p>
       </template>
       <label v-if="editing.kind === 'test'" class="field"><span>Тест</span>
         <select v-model="editing.test" required><option :value="null" disabled>Оберіть тест…</option><option v-for="t in testOptions" :key="t._id" :value="t._id">{{ !subject ? `[${SUBJECT_SHORT[t.subject || "geography"]}] ` : "" }}{{ t.title }}{{ t.grade ? ` (${t.grade} кл.)` : "" }} — {{ t.questionCount }} зап.</option></select>
         <p v-if="!testOptions.length" class="hint">Спершу <RouterLink to="/admin/tests/new">створіть тест</RouterLink>.</p>
+        <p v-else-if="chosenTest" class="hint">Спроб: {{ chosenTest.settings?.maxAttempts || 1 }}<template v-if="chosenTest.settings?.maxAttempts > 1">, підсумкова оцінка — {{ FINAL_MARKS[chosenTest.settings.finalMark || "average"] }}</template>. Змінити (до 20 спроб) — у <RouterLink :to="`/admin/tests/${chosenTest._id}`">налаштуваннях тесту</RouterLink>.</p>
       </label>
       <label v-if="editing.kind === 'test'" class="field"><span>Формат</span>
         <select v-model="editing.game">

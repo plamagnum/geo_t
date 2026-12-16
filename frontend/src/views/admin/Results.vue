@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadStudents, students, loadSchools, schools, classLabel, subjectStyle } from "../../lookups.js";
+import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadStudents, students, loadSchools, schools, classLabel, subjectStyle, FINAL_MARKS, FINAL_MARK_SHORT } from "../../lookups.js";
 import { gameLabel } from "../../games/index.js";
 import { dateTime } from "../../format.js";
 import StatusBadge from "../../components/StatusBadge.vue";
@@ -17,7 +17,10 @@ const filters = reactive({
   school: q.school || "", grade: q.grade || "", letter: q.letter || "", student: q.student || "", kind: q.kind || "", status: q.status || "",
   assignment: q.assignment || "", from: q.from || "", to: q.to || "", late: q.late || ""
 });
+// «Усі спроби» — кожна робота окремо; «Підсумкові оцінки» — рядок на учня й завдання.
+const view = ref(q.view === "final" ? "final" : "all");
 const data = ref({ submissions: [], total: 0, limit: 100, average: null, toCheck: 0 });
+const finals = ref({ rows: [], total: 0, limit: 100, average: null });
 const page = ref(1);
 const assignments = ref([]);
 const loading = ref(false);
@@ -25,7 +28,9 @@ const loading = ref(false);
 async function load() {
   loading.value = true;
   try {
-    data.value = await api.get("/api/admin/submissions", { ...filters, subject: subject.value, page: page.value, limit: 100 });
+    const params = { ...filters, subject: subject.value, page: page.value, limit: 100 };
+    if (view.value === "final") finals.value = await api.get("/api/admin/submissions/finals", params);
+    else data.value = await api.get("/api/admin/submissions", params);
   } catch (e) { notifyError(e); } finally { loading.value = false; }
 }
 onMounted(async () => {
@@ -34,9 +39,15 @@ onMounted(async () => {
   api.get("/api/admin/assignments").then((r) => { assignments.value = r.assignments; }).catch(notifyError);
   await load();
 });
+const syncQuery = () => router.replace({ query: { ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...(view.value === "final" ? { view: "final" } : {}) } });
 watch(() => ({ ...filters }), () => {
   page.value = 1;
-  router.replace({ query: Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) });
+  syncQuery();
+  load();
+});
+watch(view, () => {
+  page.value = 1;
+  syncQuery();
   load();
 });
 watch(page, load);
@@ -46,9 +57,12 @@ const studentOptions = computed(() => students.value.filter((s) => (!filters.sch
   && (!filters.grade || s.grade === Number(filters.grade)) && (!filters.letter || s.classLetter === filters.letter)));
 const letters = computed(() => [...new Set(schools.value.filter((x) => !filters.school || x._id === filters.school)
   .flatMap((x) => x.classes).filter((c) => (!filters.grade || c.grade === Number(filters.grade)) && c.letter).map((c) => c.letter))].sort());
-const pages = computed(() => Math.max(1, Math.ceil(data.value.total / data.value.limit)));
+const current = computed(() => (view.value === "final" ? finals.value : data.value));
+const pages = computed(() => Math.max(1, Math.ceil(current.value.total / current.value.limit)));
+const finalHint = (r) => `${FINAL_MARKS[r.mode]}${r.mode === "average" && r.final ? ` (${String(r.final.exact).replace(".", ",")})` : ""}${r.final?.pending ? "; є неперевірені спроби" : ""}`;
+const kindOf = (s) => (s.kind === "map" ? "карта" : s.kind === "geoquiz" ? "вгадай на карті" : s.game ? gameLabel(s.game) : "тест");
 const reset = () => Object.keys(filters).forEach((k) => { filters[k] = ""; });
-const exportUrl = computed(() => `/api/admin/submissions/export.csv${api.qs({ ...filters, subject: subject.value })}`);
+const exportUrl = computed(() => `/api/admin/submissions/${view.value === "final" ? "finals" : "export"}.csv${api.qs({ ...filters, subject: subject.value })}`);
 const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
 </script>
 
@@ -72,13 +86,45 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
     <button class="btn" type="button" @click="reset">Скинути</button>
   </div>
 
-  <div class="row" style="margin-bottom: 10px">
+  <div class="chips" style="margin-bottom: 10px">
+    <button type="button" class="chip" :aria-pressed="view === 'all'" @click="view = 'all'">Усі спроби</button>
+    <button type="button" class="chip" :aria-pressed="view === 'final'" @click="view = 'final'" title="Один рядок на учня й завдання: оцінки за всі спроби й підсумкова (середня, найкраща чи остання — як задано в тесті)">Підсумкові оцінки</button>
+  </div>
+
+  <div v-if="view === 'all'" class="row" style="margin-bottom: 10px">
     <span>Знайдено: <b>{{ data.total }}</b></span>
     <span v-if="data.average">· середня оцінка: <b>{{ data.average }}</b></span>
     <span v-if="data.toCheck" class="badge badge-wait">на перевірці: {{ data.toCheck }}</span>
   </div>
+  <div v-else class="row" style="margin-bottom: 10px">
+    <span>Учнів і завдань: <b>{{ finals.total }}</b></span>
+    <span v-if="finals.average">· середня з підсумкових: <b>{{ finals.average }}</b></span>
+  </div>
 
-  <div class="table-wrap">
+  <div v-if="view === 'final'" class="table-wrap">
+    <table class="table responsive">
+      <thead><tr><th>Учень</th><th>Завдання</th><th>Оцінки за спроби</th><th>Підсумок</th><th>Оцінка</th></tr></thead>
+      <tbody>
+        <tr v-if="loading && !finals.rows.length"><td colspan="5" class="empty">Завантаження…</td></tr>
+        <tr v-else-if="!finals.rows.length"><td colspan="5" class="empty">Немає робіт за цими умовами.</td></tr>
+        <tr v-for="r in finals.rows" :key="r.id">
+          <td><b>{{ r.student?.name || "видалений учень" }}</b> <span class="muted small">{{ classLabel(r.grade, r.classLetter) }}<template v-if="schools.length > 1"> · {{ r.schoolName }}</template></span></td>
+          <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :style="subjectStyle(r.subject)" :title="SUBJECTS[r.subject]">{{ SUBJECT_SHORT[r.subject] }}</span> {{ r.assignment?.title || "—" }} <span class="muted small">({{ kindOf(r) }})</span></td>
+          <td data-label="Спроби">
+            <span class="attempt-marks">
+              <RouterLink v-for="x in r.attempts" :key="x.id" :to="`/admin/results/${x.id}`" class="attempt-mark" :title="`Спроба ${x.attempt}${x.mark === null ? ' — ще не оцінено' : ''}`">
+                <MarkBadge v-if="x.mark !== null" :mark="x.mark" /><span v-else class="badge badge-wait">?</span>
+              </RouterLink>
+            </span>
+          </td>
+          <td data-label="Підсумок" class="small" :title="finalHint(r)">{{ r.attempts.length > 1 ? FINAL_MARK_SHORT[r.mode] : "одна спроба" }}<template v-if="r.final && r.mode === 'average' && r.attempts.length > 1"> ({{ String(r.final.exact).replace(".", ",") }})</template><span v-if="r.final?.pending" class="badge badge-wait" style="margin-left: 4px">є неперевірені</span></td>
+          <td data-label="Оцінка"><MarkBadge :mark="r.final?.mark ?? null" /></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div v-else class="table-wrap">
     <table class="table responsive">
       <thead><tr><th>Учень</th><th>Завдання</th><th>Здано</th><th>Статус</th><th>Бали</th><th>Оцінка</th></tr></thead>
       <tbody>
@@ -86,7 +132,7 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
         <tr v-else-if="!data.submissions.length"><td colspan="6" class="empty">Немає робіт за цими умовами.</td></tr>
         <tr v-for="s in data.submissions" :key="s.id" class="clickable" @click="router.push(`/admin/results/${s.id}`)">
           <td><b>{{ s.student?.name || "видалений учень" }}</b> <span class="muted small">{{ classLabel(s.grade, s.classLetter) }}<template v-if="schools.length > 1"> · {{ s.schoolName }}</template></span></td>
-          <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :style="subjectStyle(s.subject)" :title="SUBJECTS[s.subject]">{{ SUBJECT_SHORT[s.subject] }}</span> {{ s.assignment?.title || "—" }} <span class="muted small">({{ s.kind === "map" ? "карта" : s.kind === "geoquiz" ? "вгадай на карті" : s.game ? gameLabel(s.game) : "тест" }}<template v-if="s.attempt > 1">, спроба {{ s.attempt }}</template>)</span></td>
+          <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :style="subjectStyle(s.subject)" :title="SUBJECTS[s.subject]">{{ SUBJECT_SHORT[s.subject] }}</span> {{ s.assignment?.title || "—" }} <span class="muted small">({{ kindOf(s) }}<template v-if="s.attempt > 1">, спроба {{ s.attempt }}</template>)</span></td>
           <td data-label="Здано" class="nowrap small">{{ dateTime(s.submittedAt) }}</td>
           <td data-label="Статус"><StatusBadge :status="s.status" :late="s.late" /><span v-if="s.autoSubmitted" class="badge" title="Здано автоматично після завершення часу">авто</span><span v-if="s.devices > 1" class="badge badge-wait" :title="`Роботу виконували з ${s.devices} пристроїв (IP-адрес: ${s.ips}). Подробиці — у роботі.`">⚠ {{ s.devices }} пристрої</span></td>
           <td data-label="Бали" class="small">{{ s.score !== null ? `${s.score}/${s.maxScore}` : "—" }}</td>
@@ -101,3 +147,8 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
     <button class="btn btn-sm" type="button" :disabled="page >= pages" @click="page += 1"><Icon name="chevronRight" :size="16" /></button>
   </div>
 </template>
+
+<style scoped>
+.attempt-marks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.attempt-mark { text-decoration: none; }
+</style>

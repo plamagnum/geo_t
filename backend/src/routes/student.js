@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Assignment, Submission, Test, MapWork, Question, GeoQuizRun } from "../models/index.js";
 import { ah, parse, HttpError, notFound } from "../middleware/errors.js";
 import { assignmentFilterFor, isAssignmentVisible, snapshot } from "../services/visibility.js";
+import { finalMark, finalsFor, modeOf } from "../services/finalMarks.js";
 import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf } from "../services/attempts.js";
 import { saveDataUrlPng, removeUpload, memoryUpload, saveBuffer, cleanFileName } from "../services/uploads.js";
 import { readProject, analyzeProject, MAX_SB3_BYTES } from "../services/scratch.js";
@@ -67,11 +68,14 @@ router.get("/assignments", ah(async (req, res) => {
             description: a.test.description,
             questionCount: a.test.questions.length,
             timer: timerOf(a.test),
-            maxAttempts: a.test.settings.maxAttempts
+            maxAttempts: a.test.settings.maxAttempts,
+            finalMark: modeOf(a)
           } : undefined,
           mapWork: a.kind === "map" ? { title: a.mapWork.title, baseMap: a.mapWork.baseMap } : undefined,
-          geoquiz: a.kind === "geoquiz" ? { map: a.geoquiz.map, difficulty: a.geoquiz.difficulty, attempts: a.geoquiz.attempts } : undefined,
-          attempts: list.map((s) => (hidden ? { ...summary(s), mark: null, percent: null } : summary(s)))
+          geoquiz: a.kind === "geoquiz" ? { map: a.geoquiz.map, difficulty: a.geoquiz.difficulty, attempts: a.geoquiz.attempts, finalMark: modeOf(a) } : undefined,
+          attempts: list.map((s) => (hidden ? { ...summary(s), mark: null, percent: null } : summary(s))),
+          // Підсумкова оцінка за всі спроби (середня, найкраща чи остання — як задав учитель).
+          final: hidden ? null : finalMark(list.filter((s) => s.status !== "in_progress"), modeOf(a))
         };
       })
   });
@@ -332,10 +336,15 @@ router.post("/assignments/:id/geoquiz", ah(async (req, res) => {
 // ------------------------------------------------------------ Мої результати
 router.get("/results", ah(async (req, res) => {
   const subs = await Submission.find({ student: req.user._id, status: { $ne: "in_progress" } })
-    .populate({ path: "assignment", populate: [{ path: "test", select: "title settings.showResults" }, { path: "mapWork", select: "title" }] })
+    .populate({ path: "assignment", populate: [{ path: "test", select: "title settings.showResults settings.finalMark" }, { path: "mapWork", select: "title" }] })
     .sort({ submittedAt: -1 });
   const settings = await getSettings();
+  const visible = subs.filter((s) => s.assignment && !(s.assignment.kind === "test" && s.assignment.test?.settings?.showResults === "none"));
+  const finals = await finalsFor(visible, { assignments: new Map(visible.map((s) => [String(s.assignment._id), s.assignment])) });
+  const finalOf = new Map([...finals.values()].map((g) => [g.assignment, g.final]));
   res.json({
+    // Підсумкові оцінки за завданнями (по одній на завдання, хоч би скільки було спроб).
+    finals: [...finals.values()].filter((g) => g.final).map((g) => ({ assignment: g.assignment, ...g.final })),
     results: subs.filter((s) => s.assignment).map((s) => {
       const a = s.assignment;
       const source = a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : { title: mapTitle(settings, a.geoquiz?.map) };
@@ -347,7 +356,8 @@ router.get("/results", ah(async (req, res) => {
         subject: s.subject,
         assignment: a._id,
         title: a.title || source?.title || "—",
-        dueAt: a.dueAt
+        dueAt: a.dueAt,
+        final: hidden ? null : finalOf.get(String(a._id)) || null
       };
     })
   });

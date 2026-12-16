@@ -76,3 +76,7 @@ export const topicsFor = (subj) => topics.value.filter((t) => !subj || (t.subjec
 export const topicTitle = (t) => (t ? `${t.title}${t.grade ? ` (${t.grade} кл.)` : ""}` : "—");
 export const classLabel = (grade, letter) => (grade ? `${grade}${letter ? `-${letter}` : ""}` : "—");
 export const schoolName = (id) => schools.value.find((s) => s._id === String(id))?.name || "";
+
+// Підсумкова оцінка за кілька спроб (як у backend/src/services/finalMarks.js).
+export const FINAL_MARKS = { average: "середня з усіх спроб", best: "найкраща спроба", last: "остання спроба" };
+export const FINAL_MARK_SHORT = { average: "середня", best: "найкраща", last: "остання" };

@@ -7,6 +7,7 @@ import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { grade, escapeRegex, objectId } from "./common.js";
 import { schoolNames } from "../../services/schools.js";
 import { setUserPassword, decryptPassword } from "../../services/passwords.js";
+import { finalsFor, averageOfFinals } from "../../services/finalMarks.js";
 import { vaultConfigured } from "../../services/vault.js";
 
 const router = Router();
@@ -22,15 +23,22 @@ router.get("/", ah(async (req, res) => {
   }
   const users = await User.find(filter).sort({ grade: 1, classLetter: 1, name: 1 });
   const names = await schoolNames([...new Set(users.map((u) => String(u.school)))]);
-  const stats = await Submission.aggregate([
-    { $match: { student: { $in: users.map((u) => u._id) }, status: { $ne: "in_progress" } } },
-    { $group: { _id: "$student", count: { $sum: 1 }, avg: { $avg: "$mark" } } }
-  ]);
-  const byId = new Map(stats.map((s) => [String(s._id), s]));
+  // Середня — з підсумкових оцінок за завдання (з кількох спроб рахується одна).
+  const subs = await Submission.find({ student: { $in: users.map((u) => u._id) }, status: { $ne: "in_progress" } })
+    .select("student assignment attempt status mark").lean();
+  const groups = await finalsFor(subs);
+  const byId = new Map();
+  for (const g of groups.values()) {
+    if (!byId.has(g.student)) byId.set(g.student, { count: 0, groups: [] });
+    const s = byId.get(g.student);
+    s.count += g.subs.length;
+    s.groups.push(g);
+  }
+  for (const s of byId.values()) s.avg = averageOfFinals(s.groups);
   res.json({
     students: users.map((u) => {
       const s = byId.get(String(u._id));
-      return { ...u.toPublic(), schoolName: names.get(String(u.school)) || "", submissions: s?.count || 0, average: s?.avg ? Math.round(s.avg * 10) / 10 : null };
+      return { ...u.toPublic(), schoolName: names.get(String(u.school)) || "", submissions: s?.count || 0, average: s?.avg ?? null };
     })
   });
 }));

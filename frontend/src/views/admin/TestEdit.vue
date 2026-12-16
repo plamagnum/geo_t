@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { GRADES, SUBJECTS, defaultSubject, loadTopics, topics, topicsFor, topicTitle } from "../../lookups.js";
+import { GRADES, SUBJECTS, defaultSubject, loadTopics, topics, topicsFor, topicTitle, FINAL_MARKS } from "../../lookups.js";
 import Modal from "../../components/Modal.vue";
 import QuestionForm, { blankQuestion, formToBody } from "../../components/QuestionForm.vue";
 import Icon from "../../components/Icon.vue";
@@ -20,7 +20,7 @@ const newQuestion = ref(null);
 
 const defaults = () => ({
   title: "", description: "", topic: null, grade: null, subject: defaultSubject(),
-  settings: { timerMode: "off", timerMinutes: 20, timerSeconds: 60, shuffleQuestions: true, shuffleOptions: true, showResults: "score", maxAttempts: 1, protectText: true }
+  settings: { timerMode: "off", timerMinutes: 20, timerSeconds: 60, shuffleQuestions: true, shuffleOptions: true, showResults: "score", maxAttempts: 1, finalMark: "average", protectText: true }
 });
 
 onMounted(async () => {
@@ -145,8 +145,12 @@ async function saveNew() {
           <label class="field"><span>Показ результату</span>
             <select v-model="test.settings.showResults"><option value="none">Лише «здано»</option><option value="score">Оцінка</option><option value="full">Оцінка й розбір відповідей</option></select>
           </label>
-          <label class="field"><span>Кількість спроб</span><input v-model.number="test.settings.maxAttempts" type="number" min="1" max="20" inputmode="numeric"></label>
+          <label class="field"><span>Кількість спроб (1–20)</span><input v-model.number="test.settings.maxAttempts" type="number" min="1" max="20" inputmode="numeric"></label>
         </div>
+        <label v-if="test.settings.maxAttempts > 1" class="field"><span>Підсумкова оцінка</span>
+          <select v-model="test.settings.finalMark"><option v-for="(label, key) in FINAL_MARKS" :key="key" :value="key">{{ label[0].toUpperCase() + label.slice(1) }}</option></select>
+          <p class="hint">Кожна спроба зберігається окремо; підсумок видно учневі й у «Результатах» → «Підсумкові оцінки». Середня округлюється до цілого (9,5 → 10).</p>
+        </label>
         <label class="check"><input v-model="test.settings.shuffleQuestions" type="checkbox"> Перемішувати запитання</label>
         <label class="check"><input v-model="test.settings.shuffleOptions" type="checkbox"> Перемішувати варіанти відповідей</label>
         <label class="check"><input v-model="test.settings.protectText" type="checkbox"> Заборонити учням копіювати текст запитань</label>
