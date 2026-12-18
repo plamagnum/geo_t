@@ -5,7 +5,7 @@ import { Assignment, Submission, Test, MapWork, Question, GeoQuizRun } from "../
 import { ah, parse, HttpError, notFound } from "../middleware/errors.js";
 import { assignmentFilterFor, isAssignmentVisible, snapshot } from "../services/visibility.js";
 import { finalMark, finalsFor, modeOf } from "../services/finalMarks.js";
-import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf } from "../services/attempts.js";
+import { startTestAttempt, syncAttempt, saveAnswers, advanceAttempt, finalizeAttempt, attemptView, timerOf, checkAnswer } from "../services/attempts.js";
 import { saveDataUrlPng, removeUpload, memoryUpload, saveBuffer, cleanFileName } from "../services/uploads.js";
 import { readProject, analyzeProject, MAX_SB3_BYTES } from "../services/scratch.js";
 import { gameView, answerGame, hintGame, finishGame, GAME_HINTS } from "../services/games.js";
@@ -178,6 +178,16 @@ router.put("/attempts/:id/answers", ah(async (req, res) => {
   await touchClient(sub, req);
   sub = await saveAnswers(sub, test, answers);
   res.json({ ok: true, status: sub.status });
+}));
+
+// Миттєва перевірка відповіді (зелений / червоний): після неї відповідь на це запитання змінити не можна.
+router.post("/attempts/:id/check", ah(async (req, res) => {
+  const sub = await loadOwnSubmission(req);
+  const { test } = await testFor(sub);
+  const { question, answer } = parse(z.object({ question: z.string().max(40), answer: answerValue }), req.body);
+  await touchClient(sub, req);
+  const result = await checkAnswer(sub, test, question, answer);
+  res.json({ question: result.question });
 }));
 
 router.post("/attempts/:id/next", ah(async (req, res) => {

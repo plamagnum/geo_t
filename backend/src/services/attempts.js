@@ -3,7 +3,7 @@ import { finalMark } from "./finalMarks.js";
 import { HttpError } from "../middleware/errors.js";
 import { config } from "../config.js";
 import { toMark, shuffle } from "./scoring.js";
-import { initialItem, cleanAnswer, scoreQuestion, questionView, CHOICE_TYPES } from "./questionTypes.js";
+import { initialItem, cleanAnswer, scoreQuestion, questionView, isAnswered, CHOICE_TYPES } from "./questionTypes.js";
 import { snapshot } from "./visibility.js";
 
 const graceMs = () => config.timerGraceSeconds * 1000;
@@ -91,6 +91,11 @@ const applyAnswer = (item, q, value) => {
 };
 const ANSWER_FIELDS = "options type tests starter";
 
+// Миттєва перевірка: типи, які сервер перевіряє одразу (вибір варіанта й текстова відповідь).
+export const INSTANT_TYPES = ["single", "multiple", "text"];
+// Діє для звичайних тестів (не ігор) і лише тоді, коли учневі взагалі показують результат.
+export const instantFor = (sub, test) => !sub?.game && test?.settings?.instantFeedback !== false && test?.settings?.showResults !== "none";
+
 // answers: { [questionId]: індекси варіантів у вихідному порядку або рядок (тип text) }
 export async function saveAnswers(sub, test, answers, now = new Date()) {
   sub = await syncAttempt(sub, test, now);
@@ -102,6 +107,7 @@ export async function saveAnswers(sub, test, answers, now = new Date()) {
     const key = String(item.question);
     if (!(key in answers)) return;
     if (timer.mode === "perQuestion" && index !== sub.cursor) return;
+    if (item.locked) return;
     const q = byId.get(key);
     if (q) applyAnswer(item, q, answers[key]);
   });
@@ -117,13 +123,36 @@ export async function advanceAttempt(sub, test, questionId, answer, now = new Da
   const item = sub.items[sub.cursor];
   if (!item || String(item.question) !== String(questionId)) return sub;
   const q = await Question.findById(item.question).select(ANSWER_FIELDS);
-  if (q) applyAnswer(item, q, answer);
+  if (q && !item.locked) applyAnswer(item, q, answer);
   sub.cursor += 1;
   sub.cursorStartedAt = now;
   sub.markModified("items");
   if (sub.cursor >= sub.items.length) return finalizeAttempt(sub, { now });
   await sub.save();
   return sub;
+}
+
+// Миттєва перевірка однієї відповіді: зберегти, оцінити, заблокувати. Повертає запитання з правильною відповіддю.
+export async function checkAnswer(sub, test, questionId, answer, now = new Date()) {
+  sub = await syncAttempt(sub, test, now);
+  if (sub.status !== "in_progress") throw new HttpError(409, "Час вичерпано — тест уже здано");
+  if (!instantFor(sub, test)) throw new HttpError(400, "У цьому тесті відповіді перевіряються після здачі");
+  const index = sub.items.findIndex((i) => String(i.question) === String(questionId));
+  if (index < 0) throw new HttpError(404, "Запитання не знайдено");
+  if (timerFor(sub, test).mode === "perQuestion" && index !== sub.cursor) throw new HttpError(409, "Це запитання вже минуло");
+  const item = sub.items[index];
+  const q = await Question.findById(item.question);
+  if (!q) throw new HttpError(404, "Запитання видалено");
+  if (!INSTANT_TYPES.includes(q.type)) throw new HttpError(400, "Це запитання перевіряється після здачі");
+  if (!item.locked) {
+    applyAnswer(item, q, answer);
+    if (!isAnswered(q, item)) throw new HttpError(400, "Спершу оберіть або введіть відповідь");
+    const result = scoreQuestion(q, item);
+    Object.assign(item, { score: result.score, points: result.points, correct: result.correct, locked: true });
+    sub.markModified("items");
+    await sub.save();
+  }
+  return { sub, question: { ...questionView(q, item, { reveal: true }), index, locked: true } };
 }
 
 export async function finalizeAttempt(sub, { auto = false, now = new Date() } = {}) {
@@ -168,6 +197,7 @@ export async function attemptView(sub, test, now = new Date()) {
   const timer = timerFor(sub, test);
   const finished = sub.status !== "in_progress";
   const reveal = finished && test.settings.showResults === "full";
+  const instant = instantFor(sub, test);
   const questions = await Question.find({ _id: { $in: sub.items.map((i) => i.question) } });
   const byId = new Map(questions.map((q) => [String(q._id), q]));
   const visible = sub.items
@@ -186,10 +216,13 @@ export async function attemptView(sub, test, now = new Date()) {
     cursorDeadlineAt: timer.mode === "perQuestion" && sub.cursorStartedAt ? new Date(sub.cursorStartedAt.getTime() + timer.seconds * 1000) : null,
     total: sub.items.length,
     protectText: test.settings.protectText !== false,
+    instantFeedback: instant,
     questions: visible.map(({ item, index }) => {
       const q = byId.get(String(item.question));
       if (!q) return { id: item.question, index, missing: true, text: "Запитання видалено", options: [], selected: [], answerText: "" };
-      return { ...questionView(q, item, { reveal }), index };
+      // Під час проходження вже перевірене запитання показуємо з правильною відповіддю.
+      const lockedNow = !finished && item.locked && instant;
+      return { ...questionView(q, item, { reveal: reveal || lockedNow }), index, ...(lockedNow ? { locked: true } : {}), ...(!finished && instant && INSTANT_TYPES.includes(q.type) ? { instant: true } : {}) };
     })
   };
   if (finished && test.settings.showResults !== "none") {

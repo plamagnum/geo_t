@@ -208,6 +208,12 @@ table.table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .qnav button { width: 40px; height: 40px; border: 1px solid #c9d6cd; border-radius: 10px; background: #fff; font: inherit; font-weight: 700; cursor: pointer; }
 .qnav button.answered { color: var(--accent-dark); border-color: #8fc6a2; background: var(--accent-light); }
 .qnav button.current { color: #fff; border-color: var(--accent); background: var(--accent); }
+.qnav button.q-right { color: #1f6b3e; border-color: #2e7d4f; background: #e3f4e8; }
+.qnav button.q-wrong { color: var(--bad); border-color: var(--bad); background: var(--bad-light); }
+.qnav button.current.q-right, .qnav button.current.q-wrong { box-shadow: 0 0 0 3px var(--accent); }
+.instant-result { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; font-weight: 700; }
+.instant-result.ok { color: #1f6b3e; background: #e3f4e8; }
+.instant-result.bad { color: var(--bad); background: var(--bad-light); }
 .question { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); }
 .question + .question { margin-top: 14px; }
 .question .q-title { display: flex; gap: 10px; margin: 0 0 10px; font-size: 1.1rem; font-weight: 700; }

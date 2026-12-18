@@ -46,6 +46,27 @@ function apply(data) {
   tick();
 }
 
+// Миттєва перевірка: одна відповідь — одразу зелений чи червоний (вибір однієї — після кліку, інші — кнопкою).
+const checkingId = ref("");
+function onAnswer(q, value) {
+  if (q.locked) return;
+  answers.value[q.id] = value;
+  if (q.instant && q.type === "single") checkNow(q);
+}
+async function checkNow(q) {
+  if (checkingId.value || q.locked) return;
+  checkingId.value = q.id;
+  try {
+    const { question } = await api.post(`/api/student/attempts/${attempt.value.id}/check`, { question: q.id, answer: answers.value[q.id] ?? [] });
+    replaceQuestion(question);
+  } catch (e) {
+    notifyError(e);
+    if (e.status === 409) await load();
+  } finally {
+    checkingId.value = "";
+  }
+}
+
 // Завдання Scratch: сервер повернув оновлене запитання після завантаження файлу.
 function replaceQuestion(fresh) {
   const list = attempt.value.questions;
@@ -229,14 +250,22 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
       </div>
 
       <div v-if="!perQuestion && questions.length > 1" class="qnav" aria-label="Перехід між запитаннями">
-        <button v-for="(q, i) in questions" :key="q.id" type="button" :class="{ current: i === current, answered: isAnswered(q, answers[q.id]) }" :aria-label="`Запитання ${i + 1}`" @click="current = i">{{ i + 1 }}</button>
+        <button v-for="(q, i) in questions" :key="q.id" type="button" :class="{ current: i === current, answered: isAnswered(q, answers[q.id]), 'q-right': q.locked && q.correct, 'q-wrong': q.locked && !q.correct }" :aria-label="`Запитання ${i + 1}${q.locked ? (q.correct ? ', правильно' : ', неправильно') : ''}`" @click="current = i">{{ i + 1 }}</button>
       </div>
 
-      <QuestionView
-        v-for="q in shown" :key="q.id" v-no-copy="attempt.protectText" :question="q" :number="perQuestion ? attempt.cursor + 1 : current + 1"
-        :answer="answers[q.id] ?? []" :disabled="busy" :attempt-id="attempt.id" @update:answer="answers[q.id] = $event"
-        @update:question="replaceQuestion"
-      />
+      <template v-for="q in shown" :key="q.id">
+        <!-- Перевірене запитання (миттєва перевірка) показуємо як розбір: зелений — правильно, червоний — ні. -->
+        <QuestionView
+          v-no-copy="attempt.protectText" :question="q" :number="perQuestion ? attempt.cursor + 1 : current + 1"
+          :answer="answers[q.id] ?? []" :disabled="busy || checkingId === q.id" :review="Boolean(q.locked)" :attempt-id="attempt.id"
+          @update:answer="onAnswer(q, $event)" @update:question="replaceQuestion"
+        />
+        <p v-if="q.locked" class="instant-result" :class="q.correct ? 'ok' : 'bad'" role="status">{{ q.correct ? "✓ Правильно!" : q.score > 0 ? "Частково правильно" : "✗ Неправильно" }}</p>
+        <div v-else-if="q.instant && q.type !== 'single'" class="row" style="margin-top: 8px">
+          <button class="btn" type="button" :disabled="busy || checkingId === q.id || !isAnswered(q, answers[q.id])" @click="checkNow(q)"><Icon name="check" :size="18" /> Перевірити відповідь</button>
+          <span class="muted small">Після перевірки змінити відповідь не можна.</span>
+        </div>
+      </template>
 
       <div class="row between mt">
         <template v-if="perQuestion">

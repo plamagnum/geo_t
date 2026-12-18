@@ -21,7 +21,8 @@ const schema = z.object({
     showResults: z.enum(["none", "score", "full"]).default("score"),
     maxAttempts: z.coerce.number().int().min(1).max(100).default(20),
     finalMark: z.enum(["average", "best", "last"]).default("average"),
-    protectText: z.boolean().default(true)
+    protectText: z.boolean().default(true),
+    instantFeedback: z.boolean().default(true)
   }).default({})
 });
 

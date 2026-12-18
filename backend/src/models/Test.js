@@ -21,6 +21,8 @@ const testSchema = new mongoose.Schema({
     maxAttempts: { type: Number, default: 20, min: 1, max: 100 },
     // Підсумкова оцінка за кілька спроб: середня, найкраща чи остання.
     finalMark: { type: String, enum: ["average", "best", "last"], default: "average" },
+    // Одразу після відповіді показати, правильно чи ні (зелений / червоний); змінити відповідь потім не можна.
+    instantFeedback: { type: Boolean, default: true },
     // Заборона виділяти й копіювати текст запитань (щоб не шукали відповіді в пошуковику).
     protectText: { type: Boolean, default: true }
   }

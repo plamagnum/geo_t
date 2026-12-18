@@ -16,7 +16,9 @@ const itemSchema = new mongoose.Schema({
   meta: { type: mongoose.Schema.Types.Mixed, default: undefined },
   correct: Boolean,
   score: Number,
-  points: Number
+  points: Number,
+  // Миттєва перевірка: учень уже побачив, правильно чи ні, — відповідь більше не змінюється.
+  locked: { type: Boolean, default: undefined }
 }, { _id: false });
 
 const clientSchema = new mongoose.Schema({

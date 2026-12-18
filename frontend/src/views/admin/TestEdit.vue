@@ -20,7 +20,7 @@ const newQuestion = ref(null);
 
 const defaults = () => ({
   title: "", description: "", topic: null, grade: null, subject: defaultSubject(),
-  settings: { timerMode: "off", timerMinutes: 20, timerSeconds: 60, shuffleQuestions: true, shuffleOptions: true, showResults: "score", maxAttempts: 20, finalMark: "average", protectText: true }
+  settings: { timerMode: "off", timerMinutes: 20, timerSeconds: 60, shuffleQuestions: true, shuffleOptions: true, showResults: "score", maxAttempts: 20, finalMark: "average", protectText: true, instantFeedback: true }
 });
 
 onMounted(async () => {
@@ -154,6 +154,10 @@ async function saveNew() {
         <label class="check"><input v-model="test.settings.shuffleQuestions" type="checkbox"> Перемішувати запитання</label>
         <label class="check"><input v-model="test.settings.shuffleOptions" type="checkbox"> Перемішувати варіанти відповідей</label>
         <label class="check"><input v-model="test.settings.protectText" type="checkbox"> Заборонити учням копіювати текст запитань</label>
+        <label class="check"><input v-model="test.settings.instantFeedback" type="checkbox" :disabled="test.settings.showResults === 'none'"> Одразу показувати, правильна чи ні відповідь (зелений / червоний)</label>
+        <p class="hint" style="margin-top: -6px">{{ test.settings.showResults === "none"
+          ? "Не діє, поки учням не показують результат («Лише «здано»»)."
+          : "Для запитань з вибором і текстових: після кліку (або кнопки «Перевірити») учень бачить правильну відповідь, а свою змінити вже не може. Інші типи перевіряються після здачі; в іграх — своя підсвітка." }}</p>
       </div>
     </div>
 
