@@ -82,3 +82,25 @@ window.addEventListener("auth:expired", () => {
   auth.user = null;
   if (router.currentRoute.value.matched.some((r) => r.meta.role || r.meta.user)) router.push({ path: "/login", query: { next: router.currentRoute.value.fullPath } });
 });
+
+// Після оновлення сайту на сервері старі файли сторінок (assets/*.js з іншим хешем) зникають.
+// Вкладка, відкрита до оновлення, не може їх завантажити — перезавантажуємо сторінку на потрібну адресу,
+// щоб браузер узяв нову версію. Не частіше одного разу на 30 с, щоб не зациклитися.
+const RELOAD_KEY = "geo:chunk-reload";
+const isChunkError = (error) => /dynamically imported module|Importing a module script failed|Failed to fetch dynamically|error loading dynamically|Unable to preload CSS/i.test(String(error?.message || error));
+function reloadTo(path) {
+  const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+  if (Date.now() - last < 30000) return false;
+  sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  window.location.assign(path || window.location.href);
+  return true;
+}
+router.onError((error, to) => {
+  if (isChunkError(error) && reloadTo(to?.fullPath)) return;
+  console.error(error);
+});
+// Інші динамічні імпорти (не сторінки): помилку не ховаємо — для переходу між сторінками її
+// перехопить router.onError і відкриє потрібну адресу; якщо ні — перезавантажуємо поточну.
+window.addEventListener("vite:preloadError", () => {
+  setTimeout(() => reloadTo(), 0);
+});
