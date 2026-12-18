@@ -12,7 +12,7 @@ const assignmentSchema = new mongoose.Schema({
     type: new mongoose.Schema({
       map: { type: String, required: true },
       difficulty: { type: String, enum: ["easy", "normal", "hard"], default: "normal" },
-      attempts: { type: Number, default: 3, min: 1, max: 20 },
+      attempts: { type: Number, default: 3, min: 1, max: 100 },
       // Підсумкова оцінка за кілька спроб: середня, найкраща чи остання.
       finalMark: { type: String, enum: ["average", "best", "last"], default: "average" }
     }, { _id: false }),

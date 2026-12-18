@@ -40,7 +40,10 @@ test("тест на 20 спроб: середня оцінка в учня, у �
   assert.equal(t.status, 201, t.text);
   assert.equal(t.body.test.settings.maxAttempts, 20);
   assert.equal(t.body.test.settings.finalMark, "average");
-  assert.equal((await admin.post("/api/admin/tests").send({ title: "x", questions: [], settings: { maxAttempts: 21 } })).status, 400);
+  assert.equal((await admin.post("/api/admin/tests").send({ title: "x", questions: [], settings: { maxAttempts: 101 } })).status, 400);
+  // Новий тест без налаштувань — 20 спроб.
+  const plain = await admin.post("/api/admin/tests").send({ title: "Без налаштувань", questions: [] });
+  assert.equal(plain.body.test.settings.maxAttempts, 20);
   const a = await admin.post("/api/admin/assignments").send({ kind: "test", test: t.body.test._id, targets: { classes: [{ school, grade: 6 }] } });
   assert.equal(a.status, 201, a.text);
   const id = a.body.assignment._id;
@@ -59,6 +62,15 @@ test("тест на 20 спроб: середня оцінка в учня, у �
   }
   const marks = [await attempt(2), await attempt(1), await attempt(1)];
   assert.deepEqual(marks, [12, 6, 6]);
+  // На сторінці результату — кнопка «Пройти ще раз» і підсумкова оцінка.
+  const subs = (await student.get("/api/student/results")).body.results.filter((r) => r.assignment === id);
+  const view = (await student.get(`/api/student/attempts/${subs[0].id}`)).body.attempt;
+  assert.equal(view.retry.used, 3);
+  assert.equal(view.retry.max, 20);
+  assert.equal(view.retry.left, 17);
+  assert.equal(view.retry.canRetry, true);
+  assert.equal(view.retry.final.mark, 8);
+  assert.equal(String(view.retry.assignment), id);
 
   const listed = (await student.get("/api/student/assignments")).body.assignments.find((x) => x.id === id);
   assert.equal(listed.test.maxAttempts, 20);
@@ -91,4 +103,20 @@ test("тест на 20 спроб: середня оцінка в учня, у �
   const upd = await admin.put(`/api/admin/tests/${t.body.test._id}`).send({ ...t.body.test, questions: qs.map((q) => q._id), settings: { ...t.body.test.settings, finalMark: "best" } });
   assert.equal(upd.status, 200, upd.text);
   assert.equal((await admin.get(`/api/admin/submissions/finals?assignment=${id}`)).body.rows[0].final.mark, 12);
+});
+
+test("міграція: старі тести з 1 спробою отримують 20, лише один раз", async () => {
+  const { Test } = await import("../src/models/index.js");
+  const { migrate } = await import("../src/seed.js");
+  const mongoose = (await import("mongoose")).default;
+  const old = await Test.create({ title: "Старий тест", settings: { maxAttempts: 1 } });
+  const strict = await Test.create({ title: "Контрольна", settings: { maxAttempts: 30 } });
+  await mongoose.connection.collection("migrations").deleteOne({ _id: "tests-20-attempts" });
+  await migrate();
+  assert.equal((await Test.findById(old._id)).settings.maxAttempts, 20);
+  assert.equal((await Test.findById(strict._id)).settings.maxAttempts, 30);
+  // Учитель знову поставив 1 спробу — наступний запуск сервера цього не змінює.
+  await Test.updateOne({ _id: old._id }, { $set: { "settings.maxAttempts": 1 } });
+  await migrate();
+  assert.equal((await Test.findById(old._id)).settings.maxAttempts, 1);
 });

@@ -3,7 +3,9 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
 import { notify, notifyError } from "../../store.js";
-import { duration, dateTime, markClass } from "../../format.js";
+import { duration, dateTime, markClass, timerLabel } from "../../format.js";
+import { FINAL_MARK_SHORT } from "../../lookups.js";
+import MarkBadge from "../../components/MarkBadge.vue";
 import QuestionView from "../../components/QuestionView.vue";
 import { isAnswered, answerOf, needsCheck } from "../../questionTypes.js";
 import { runTests, preloadPython } from "../../python/runner.js";
@@ -66,6 +68,24 @@ async function checkPrograms(list) {
   }
   checking.value = "";
 }
+
+// Нова спроба того самого завдання (гра — на сторінці гри).
+async function retry() {
+  const r = attempt.value.retry;
+  if (r.game) return router.push(`/student/game/${r.assignment}`);
+  const t = attempt.value.timer;
+  if (t.mode !== "off" && !window.confirm(`Тест має обмеження часу: ${timerLabel(t)}. Таймер почнеться одразу. Почати?`)) return;
+  busy.value = true;
+  try {
+    const { attempt: fresh } = await api.post(`/api/student/assignments/${r.assignment}/start`);
+    await router.push(`/student/test/${fresh.id}`);
+  } catch (e) {
+    notifyError(e);
+  } finally {
+    busy.value = false;
+  }
+}
+watch(() => route.params.id, (id, old) => { if (id && id !== old) { error.value = ""; current.value = 0; load(); window.scrollTo(0, 0); } });
 
 async function load() {
   try {
@@ -253,7 +273,26 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
         <h2>Розбір відповідей</h2>
         <QuestionView v-for="(q, i) in questions" :key="q.id" v-no-copy="attempt.protectText" :question="q" :number="i + 1" :answer="answerOf(q)" review />
       </template>
-      <div class="row mt"><RouterLink class="btn btn-primary" to="/student">До завдань</RouterLink></div>
+      <!-- Кілька спроб: підсумкова оцінка й повторне проходження. -->
+      <div v-if="attempt.retry && attempt.retry.max > 1" class="card retry-card">
+        <p class="mb0">Спроба <b>{{ attempt.attempt }}</b> з {{ attempt.retry.max }}<template v-if="attempt.retry.left"> · залишилось {{ attempt.retry.left }}</template></p>
+        <div v-if="attempt.retry.final && attempt.retry.final.count > 1" class="retry-final">
+          <span>Підсумкова оцінка</span> <MarkBadge :mark="attempt.retry.final.mark" />
+          <span class="muted small">{{ FINAL_MARK_SHORT[attempt.retry.final.mode] }} з {{ attempt.retry.final.count }}: {{ attempt.retry.marks.join(", ") }}<template v-if="attempt.retry.final.mode === 'average' && attempt.retry.final.exact !== attempt.retry.final.mark"> (= {{ String(attempt.retry.final.exact).replace(".", ",") }})</template></span>
+        </div>
+        <p v-else-if="!attempt.retry.left" class="mb0 muted small">Усі спроби використано.</p>
+        <p v-else-if="!attempt.retry.canRetry" class="mb0 muted small">Термін здачі минув — нову спробу почати не можна.</p>
+      </div>
+      <div class="row mt">
+        <button v-if="attempt.retry?.canRetry" class="btn btn-primary" type="button" :disabled="busy" @click="retry"><Icon name="refresh" :size="18" /> Пройти ще раз</button>
+        <RouterLink class="btn" :class="{ 'btn-primary': !attempt.retry?.canRetry }" to="/student">До завдань</RouterLink>
+      </div>
     </template>
   </template>
 </template>
+
+<style scoped>
+.retry-card { display: grid; gap: 8px; margin-top: 12px; }
+.retry-card p { margin: 0; }
+.retry-final { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+</style>

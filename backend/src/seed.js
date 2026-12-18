@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { User, School, Assignment, Submission, Topic, Question, Test } from "./models/index.js";
 import { config } from "./config.js";
 import { uniqueCode, normalizeCode } from "./services/schools.js";
@@ -47,4 +48,18 @@ export async function migrate() {
   await Submission.updateMany({ school: null }, { $set: { school: school._id } });
   await Submission.updateMany({ classLetter: { $exists: false } }, { $set: { classLetter: "" } });
   if (old.length) console.log(`Міграція: оновлено завдань — ${old.length}`);
+  await runOnce("tests-20-attempts", async () => {
+    // Раніше тест мав 1 спробу за замовчуванням; тепер щонайменше 20, оцінка — середня.
+    const r = await Test.updateMany({ "settings.maxAttempts": { $lt: 20 } }, { $set: { "settings.maxAttempts": 20 } });
+    if (r.modifiedCount) console.log(`Міграція: тестів із 20 спробами — ${r.modifiedCount}`);
+  });
+}
+
+// Одноразові міграції: позначка в колекції migrations, тож повторно не виконуються
+// (учитель потім може знову зменшити кількість спроб у тесті).
+async function runOnce(id, fn) {
+  const done = mongoose.connection.collection("migrations");
+  if (await done.findOne({ _id: id })) return;
+  await fn();
+  await done.insertOne({ _id: id, at: new Date() }).catch((e) => { if (e.code !== 11000) throw e; });
 }

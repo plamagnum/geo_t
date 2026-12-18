@@ -1,4 +1,5 @@
-import { Question, Submission, Test } from "../models/index.js";
+import { Assignment, Question, Submission, Test } from "../models/index.js";
+import { finalMark } from "./finalMarks.js";
 import { HttpError } from "../middleware/errors.js";
 import { config } from "../config.js";
 import { toMark, shuffle } from "./scoring.js";
@@ -194,5 +195,31 @@ export async function attemptView(sub, test, now = new Date()) {
   if (finished && test.settings.showResults !== "none") {
     Object.assign(view, { score: sub.score, maxScore: sub.maxScore, percent: sub.percent, mark: sub.mark, late: sub.late, autoSubmitted: sub.autoSubmitted });
   }
+  if (finished) view.retry = await retryInfo(sub, test, now);
   return view;
+}
+
+// Після здачі: скільки спроб використано, чи можна пройти ще раз, підсумкова оцінка.
+export async function retryInfo(sub, test, now = new Date()) {
+  // sub.assignment / sub.student можуть бути як id, так і підвантаженими документами.
+  const assignmentId = String(sub.assignment?._id || sub.assignment);
+  const studentId = sub.student?._id || sub.student;
+  const [assignment, subs] = await Promise.all([
+    Assignment.findById(assignmentId).select("dueAt allowLate active game"),
+    Submission.find({ assignment: assignmentId, student: studentId }).select("attempt status mark")
+  ]);
+  const max = test.settings.maxAttempts;
+  const used = subs.length;
+  const open = Boolean(assignment) && assignment.active !== false && !(assignment.dueAt && assignment.dueAt < now && !assignment.allowLate);
+  const done = subs.filter((s) => s.status !== "in_progress");
+  return {
+    assignment: assignmentId,
+    game: assignment?.game || "",
+    used,
+    max,
+    left: Math.max(0, max - used),
+    canRetry: open && used < max && done.length === used,
+    marks: test.settings.showResults === "none" ? [] : done.sort((a, b) => a.attempt - b.attempt).map((s) => s.mark).filter((m) => m !== null && m !== undefined),
+    final: test.settings.showResults === "none" ? null : finalMark(done, test.settings.finalMark || "average")
+  };
 }

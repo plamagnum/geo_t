@@ -171,7 +171,7 @@ const targetLabel = (a) => {
         </label>
         <div class="grid grid-2">
           <label class="field"><span>Рівень</span><select v-model="editing.geoquiz.difficulty"><option v-for="(label, key) in GEO_LEVELS" :key="key" :value="key">{{ label }}</option></select></label>
-          <label class="field"><span>Кількість спроб (1–20)</span><input v-model.number="editing.geoquiz.attempts" type="number" min="1" max="20" inputmode="numeric"></label>
+          <label class="field"><span>Кількість спроб (1–100)</span><input v-model.number="editing.geoquiz.attempts" type="number" min="1" max="100" inputmode="numeric"></label>
         </div>
         <label v-if="editing.geoquiz.attempts > 1" class="field"><span>Підсумкова оцінка</span>
           <select v-model="editing.geoquiz.finalMark"><option v-for="(label, key) in FINAL_MARKS" :key="key" :value="key">{{ label[0].toUpperCase() + label.slice(1) }}</option></select>
@@ -181,7 +181,7 @@ const targetLabel = (a) => {
       <label v-if="editing.kind === 'test'" class="field"><span>Тест</span>
         <select v-model="editing.test" required><option :value="null" disabled>Оберіть тест…</option><option v-for="t in testOptions" :key="t._id" :value="t._id">{{ !subject ? `[${SUBJECT_SHORT[t.subject || "geography"]}] ` : "" }}{{ t.title }}{{ t.grade ? ` (${t.grade} кл.)` : "" }} — {{ t.questionCount }} зап.</option></select>
         <p v-if="!testOptions.length" class="hint">Спершу <RouterLink to="/admin/tests/new">створіть тест</RouterLink>.</p>
-        <p v-else-if="chosenTest" class="hint">Спроб: {{ chosenTest.settings?.maxAttempts || 1 }}<template v-if="chosenTest.settings?.maxAttempts > 1">, підсумкова оцінка — {{ FINAL_MARKS[chosenTest.settings.finalMark || "average"] }}</template>. Змінити (до 20 спроб) — у <RouterLink :to="`/admin/tests/${chosenTest._id}`">налаштуваннях тесту</RouterLink>.</p>
+        <p v-else-if="chosenTest" class="hint">Спроб: {{ chosenTest.settings?.maxAttempts || 1 }}<template v-if="chosenTest.settings?.maxAttempts > 1">, підсумкова оцінка — {{ FINAL_MARKS[chosenTest.settings.finalMark || "average"] }}</template>. Змінити (до 100 спроб) — у <RouterLink :to="`/admin/tests/${chosenTest._id}`">налаштуваннях тесту</RouterLink>.</p>
       </label>
       <label v-if="editing.kind === 'test'" class="field"><span>Формат</span>
         <select v-model="editing.game">

@@ -16,7 +16,7 @@ const schema = z.object({
   geoquiz: z.object({
     map: z.string().max(40).refine((m) => Boolean(MAPS_CONFIG[m]), "невідома карта"),
     difficulty: z.enum(GEOQUIZ_DIFFICULTIES).default("normal"),
-    attempts: z.coerce.number().int().min(1).max(20).default(3),
+    attempts: z.coerce.number().int().min(1).max(100).default(3),
     finalMark: z.enum(["average", "best", "last"]).default("average")
   }).nullable().optional(),
   test: optionalId,
