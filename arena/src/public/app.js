@@ -1231,6 +1231,20 @@ function renderAdminBots() {
   });
 }
 
+// Підсумок бота за тими ж формулами, що на сервері (Bot.maxHp і combatEngine.damageRange).
+function updateBotPreview() {
+  const fd = new FormData($('create-bot-form'));
+  const n = (k, min = 1) => Math.max(min, Number(fd.get(k)) || min);
+  const level = n('level');
+  const str = n('strength');
+  const hp = 60 + n('endurance') * 10 + (level - 1) * 15;
+  const min = Math.max(3, Math.round(str * 1.5));
+  const max = Math.max(min, Math.round(str * 2.4 + 4));
+  $('bot-form-preview').textContent = `${hp} HP • шкода ${min}–${max}`;
+}
+$('create-bot-form').addEventListener('input', updateBotPreview);
+updateBotPreview();
+
 $('create-bot-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
@@ -1252,6 +1266,7 @@ $('create-bot-form').addEventListener('submit', async (e) => {
       }),
     });
     e.target.reset();
+    updateBotPreview();
     e.target.classList.add('hidden');
     showToast('Нового бота створено');
     await loadAdminData();

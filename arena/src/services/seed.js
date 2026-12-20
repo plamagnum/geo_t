@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Bot = require('../models/Bot');
 const Item = require('../models/Item');
+const mongoose = require('mongoose');
 
 const DEFAULT_BOTS = [
   {
@@ -27,6 +28,54 @@ const DEFAULT_BOTS = [
     rewardXp: 180,
     rewardGold: 130,
     stats: { strength: 14, agility: 10, intuition: 12, endurance: 13 },
+  },
+  {
+    name: 'Сахарський Кочівник',
+    title: 'Спритний розбійник пустелі (Легкий)',
+    level: 2,
+    rewardXp: 60,
+    rewardGold: 40,
+    stats: { strength: 7, agility: 9, intuition: 6, endurance: 7 },
+  },
+  {
+    name: 'Карпатський Мольфар',
+    title: 'Знахар із гір, б\'є влучно (Середній)',
+    level: 4,
+    rewardXp: 130,
+    rewardGold: 90,
+    stats: { strength: 14, agility: 11, intuition: 16, endurance: 15 },
+  },
+  {
+    name: 'Страж Евересту',
+    title: 'Повільний, але міцний велетень (Складний)',
+    level: 6,
+    rewardXp: 230,
+    rewardGold: 170,
+    stats: { strength: 25, agility: 10, intuition: 13, endurance: 32 },
+  },
+  {
+    name: 'Амазонський Мисливець',
+    title: 'Ухиляється від більшості ударів (Складний)',
+    level: 7,
+    rewardXp: 290,
+    rewardGold: 210,
+    stats: { strength: 25, agility: 30, intuition: 18, endurance: 27 },
+  },
+  {
+    name: 'Ісландський Вікінг',
+    title: 'Шукач вулканів і критичних ударів (Дуже складний)',
+    level: 8,
+    rewardXp: 350,
+    rewardGold: 260,
+    stats: { strength: 28, agility: 18, intuition: 28, endurance: 26 },
+  },
+  {
+    name: 'Кракен Маріанської западини',
+    title: 'Бос із найглибшого місця Землі (Бос)',
+    level: 10,
+    rewardXp: 520,
+    rewardGold: 400,
+    stats: { strength: 36, agility: 22, intuition: 28, endurance: 38 },
   },
 ];
 
@@ -95,6 +144,166 @@ const DEFAULT_ITEMS = [
     minLevel: 3,
     bonuses: { strength: 3, intuition: 4, endurance: 2 },
   },
+  {
+    name: 'Дерев\'яна палиця',
+    description: 'Найпростіша зброя: краще, ніж голі кулаки.',
+    slot: 'weapon',
+    price: 20,
+    minLevel: 1,
+    bonuses: { damageMin: 1, damageMax: 3 },
+  },
+  {
+    name: 'Мисливський ніж',
+    description: 'Легкий ніж для швидких ударів.',
+    slot: 'weapon',
+    price: 70,
+    minLevel: 2,
+    bonuses: { agility: 2, damageMin: 3, damageMax: 6 },
+  },
+  {
+    name: 'Козацька шабля',
+    description: 'Вигнутий клинок для спритних і сильних.',
+    slot: 'weapon',
+    price: 160,
+    minLevel: 3,
+    bonuses: { strength: 2, agility: 2, damageMin: 6, damageMax: 11 },
+  },
+  {
+    name: 'Бойовий молот',
+    description: 'Важкий молот: повільно, зате боляче.',
+    slot: 'weapon',
+    price: 300,
+    minLevel: 5,
+    bonuses: { strength: 5, endurance: 2, damageMin: 10, damageMax: 18 },
+  },
+  {
+    name: 'Гуцульська бартка',
+    description: 'Топірець карпатських горян.',
+    slot: 'weapon',
+    price: 380,
+    minLevel: 6,
+    bonuses: { strength: 4, agility: 3, intuition: 2, damageMin: 11, damageMax: 19 },
+  },
+  {
+    name: 'Меч полярної ночі',
+    description: 'Клинок із північної криці, холодний як Арктика.',
+    slot: 'weapon',
+    price: 600,
+    minLevel: 8,
+    bonuses: { strength: 7, intuition: 5, damageMin: 15, damageMax: 26 },
+  },
+  {
+    name: 'Стьобана куртка',
+    description: 'Тепла й трохи захищає.',
+    slot: 'armor',
+    price: 30,
+    minLevel: 1,
+    bonuses: { endurance: 1, armor: 2 },
+  },
+  {
+    name: 'Лускатий обладунок',
+    description: 'Металеві пластини, як луска риби.',
+    slot: 'armor',
+    price: 210,
+    minLevel: 3,
+    bonuses: { endurance: 2, armor: 12 },
+  },
+  {
+    name: 'Кольчуга мандрівника',
+    description: 'Легка кольчуга для далеких походів.',
+    slot: 'armor',
+    price: 270,
+    minLevel: 4,
+    bonuses: { agility: 2, endurance: 3, armor: 14 },
+  },
+  {
+    name: 'Латний обладунок',
+    description: 'Повний сталевий захист корпусу.',
+    slot: 'armor',
+    price: 450,
+    minLevel: 6,
+    bonuses: { endurance: 5, armor: 20 },
+  },
+  {
+    name: 'Броня вулкана',
+    description: 'Викувана з застиглої лави.',
+    slot: 'armor',
+    price: 700,
+    minLevel: 9,
+    bonuses: { strength: 3, endurance: 7, armor: 26 },
+  },
+  {
+    name: 'Повстяна шапка',
+    description: 'Краще, ніж нічого.',
+    slot: 'helmet',
+    price: 25,
+    minLevel: 1,
+    bonuses: { endurance: 1, armor: 2 },
+  },
+  {
+    name: 'Рогатий шолом',
+    description: 'Лякає суперників і додає сили.',
+    slot: 'helmet',
+    price: 130,
+    minLevel: 3,
+    bonuses: { strength: 2, armor: 7 },
+  },
+  {
+    name: 'Шолом вартового',
+    description: 'Шолом із забралом для довгих боїв.',
+    slot: 'helmet',
+    price: 240,
+    minLevel: 5,
+    bonuses: { intuition: 1, endurance: 3, armor: 10 },
+  },
+  {
+    name: 'Корона гір',
+    description: 'Прикраса вершин: мудрість і стійкість.',
+    slot: 'helmet',
+    price: 520,
+    minLevel: 8,
+    bonuses: { intuition: 4, endurance: 4, armor: 14 },
+  },
+  {
+    name: 'Мідне кільце',
+    description: 'Просте кільце, трохи додає сили.',
+    slot: 'ring',
+    price: 30,
+    minLevel: 1,
+    bonuses: { strength: 1 },
+  },
+  {
+    name: 'Кільце мандрівника',
+    description: 'Допомагає витримати довгу дорогу.',
+    slot: 'ring',
+    price: 90,
+    minLevel: 2,
+    bonuses: { agility: 1, endurance: 2 },
+  },
+  {
+    name: 'Бурштиновий перстень',
+    description: 'Бурштин із Полісся загострює чуття.',
+    slot: 'ring',
+    price: 200,
+    minLevel: 4,
+    bonuses: { agility: 2, intuition: 3 },
+  },
+  {
+    name: 'Перстень велетня',
+    description: 'Масивний перстень для міцних бійців.',
+    slot: 'ring',
+    price: 360,
+    minLevel: 6,
+    bonuses: { strength: 4, endurance: 4 },
+  },
+  {
+    name: 'Перстень північного сяйва',
+    description: 'Сяє, як аврора над Скандинавією.',
+    slot: 'ring',
+    price: 650,
+    minLevel: 9,
+    bonuses: { strength: 3, agility: 4, intuition: 5, endurance: 3 },
+  },
 ];
 
 async function seedInitialData() {
@@ -118,19 +327,25 @@ async function seedInitialData() {
     console.log(`[SEED] Створено адміністратора: ${adminUsername}`);
   }
 
-  for (const botData of DEFAULT_BOTS) {
-    const exists = await Bot.findOne({ name: botData.name });
-    if (!exists) {
-      await Bot.create(botData);
-      console.log(`[SEED] Створено бота: ${botData.name}`);
-    }
-  }
+  await seedOnce('bot', Bot, DEFAULT_BOTS, 'бота');
+  await seedOnce('item', Item, DEFAULT_ITEMS, 'предмет');
+}
 
-  for (const itemData of DEFAULT_ITEMS) {
-    const exists = await Item.findOne({ name: itemData.name });
-    if (!exists) {
-      await Item.create(itemData);
-      console.log(`[SEED] Створено предмет: ${itemData.name}`);
+// Стандартні боти й предмети створюються один раз: позначка в колекції seeds.
+// Якщо адміністратор видалив стандартний запис, після перезапуску він не повернеться.
+async function seedOnce(kind, Model, list, label) {
+  const seeds = mongoose.connection.collection('seeds');
+  await seeds.createIndex({ kind: 1, name: 1 }, { unique: true });
+  for (const data of list) {
+    if (await seeds.findOne({ kind, name: data.name })) continue;
+    if (!(await Model.findOne({ name: data.name }))) {
+      await Model.create(data);
+      console.log(`[SEED] Створено ${label}: ${data.name}`);
+    }
+    try {
+      await seeds.insertOne({ kind, name: data.name, at: new Date() });
+    } catch (err) {
+      if (err.code !== 11000) throw err;
     }
   }
 }

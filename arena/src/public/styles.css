@@ -839,3 +839,29 @@ code {
 @media (max-width: 640px) {
   .tactics-grid { grid-template-columns: 1fr; }
 }
+
+/* ===== Форми адмінки з підписами ===== */
+.admin-form {
+  background: var(--surface-alt);
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+.form-help { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.form-help strong { color: var(--text); }
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px 12px;
+  width: 100%;
+}
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.field > span { font-weight: 600; color: var(--gold); }
+.field small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.field-wide { grid-column: span 2; }
+.field-preview strong { font-size: 13px; }
+@media (max-width: 640px) { .field-wide { grid-column: auto; } }

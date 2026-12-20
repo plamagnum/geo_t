@@ -459,16 +459,24 @@
             <button id="btn-toggle-create-bot" class="btn btn-primary btn-sm" type="button">+ Новий бот</button>
           </div>
 
-          <form id="create-bot-form" class="inline-form hidden">
-            <input name="name" placeholder="Ім'я бота" required />
-            <input name="title" placeholder="Опис / Титул" value="Боєць Арени" />
-            <input name="level" type="number" min="1" value="1" placeholder="Рівень" />
-            <input name="rewardXp" type="number" min="1" value="50" placeholder="Нагорода XP" />
-            <input name="rewardGold" type="number" min="0" value="30" placeholder="Нагорода Золото" />
-            <input name="strength" type="number" min="1" value="6" placeholder="Сила" />
-            <input name="agility" type="number" min="1" value="5" placeholder="Спритність" />
-            <input name="intuition" type="number" min="1" value="5" placeholder="Інтуїція" />
-            <input name="endurance" type="number" min="1" value="6" placeholder="Витривалість" />
+          <form id="create-bot-form" class="admin-form hidden">
+            <div class="form-help">
+              Бот б'ється за тими самими правилами, що й гравець. <strong>HP рахується автоматично</strong>:
+              60 + Витривалість × 10 + (Рівень − 1) × 15. Зброї й броні в бота немає — сила задається лише характеристиками.
+              Прийоми бот бере ті, що відкриті на його рівні.
+            </div>
+            <div class="form-grid">
+              <label class="field field-wide"><span>Ім'я бота</span><input name="name" required placeholder="Напр. Карпатський Мольфар" /></label>
+              <label class="field field-wide"><span>Титул / опис</span><input name="title" value="Боєць Арени" /><small>Видно гравцям у списку ботів</small></label>
+              <label class="field"><span>Рівень</span><input name="level" type="number" min="1" value="1" /><small>Відкриває прийоми і додає HP</small></label>
+              <label class="field"><span>Нагорода: досвід (XP)</span><input name="rewardXp" type="number" min="1" value="50" /><small>Скільки XP отримає переможець</small></label>
+              <label class="field"><span>Нагорода: золото</span><input name="rewardGold" type="number" min="0" value="30" /><small>Скільки золота отримає переможець</small></label>
+              <label class="field"><span>Сила</span><input name="strength" type="number" min="1" value="6" /><small>Шкода удару: від Сила×1,5 до Сила×2,4+4</small></label>
+              <label class="field"><span>Спритність</span><input name="agility" type="number" min="1" value="5" /><small>Шанс ухилитися (+1,4% за очко) і зменшує ухилення суперника</small></label>
+              <label class="field"><span>Інтуїція</span><input name="intuition" type="number" min="1" value="5" /><small>Шанс криту (+1,5% за очко): ×1,75 шкоди, пробиває блок</small></label>
+              <label class="field"><span>Витривалість</span><input name="endurance" type="number" min="1" value="6" /><small>+10 HP за очко</small></label>
+              <div class="field field-preview"><span>Підсумок</span><strong id="bot-form-preview">—</strong></div>
+            </div>
             <button class="btn btn-success btn-sm" type="submit">Створити бота</button>
           </form>
 
@@ -495,24 +503,33 @@
             <button id="btn-toggle-create-item" class="btn btn-primary btn-sm" type="button">+ Новий предмет</button>
           </div>
 
-          <form id="create-item-form" class="inline-form hidden">
-            <input name="name" placeholder="Назва предмета" required />
-            <select name="slot">
-              <option value="weapon">Зброя (weapon)</option>
-              <option value="armor">Броня (armor)</option>
-              <option value="helmet">Шолом (helmet)</option>
-              <option value="ring">Кільце (ring)</option>
-            </select>
-            <input name="price" type="number" min="1" value="100" placeholder="Ціна" />
-            <input name="minLevel" type="number" min="1" value="1" placeholder="Мін. рівень" />
-            <input name="strength" type="number" value="0" placeholder="+Сила" />
-            <input name="agility" type="number" value="0" placeholder="+Спритність" />
-            <input name="intuition" type="number" value="0" placeholder="+Інтуїція" />
-            <input name="endurance" type="number" value="0" placeholder="+Витривалість" />
-            <input name="damageMin" type="number" value="0" placeholder="+Мін. шкода" />
-            <input name="damageMax" type="number" value="0" placeholder="+Макс. шкода" />
-            <input name="armor" type="number" value="0" placeholder="+Броня" />
-            <input name="description" placeholder="Короткий опис" />
+          <form id="create-item-form" class="admin-form hidden">
+            <div class="form-help">
+              Усі числа — <strong>бонуси</strong>, які додаються до персонажа, поки річ одягнена (0 — без бонусу).
+              Від’ємне число зменшує характеристику. Шкода й броня рахуються так само, як у бою.
+            </div>
+            <div class="form-grid">
+              <label class="field field-wide"><span>Назва предмета</span><input name="name" required placeholder="Напр. Козацька шабля" /></label>
+              <label class="field"><span>Слот</span>
+                <select name="slot">
+                  <option value="weapon">Зброя</option>
+                  <option value="armor">Броня</option>
+                  <option value="helmet">Шолом</option>
+                  <option value="ring">Кільце</option>
+                </select>
+                <small>Куди одягається; в одному слоті — одна річ</small>
+              </label>
+              <label class="field"><span>Ціна (золото)</span><input name="price" type="number" min="1" value="100" /><small>Продаж назад — за 50%</small></label>
+              <label class="field"><span>Мінімальний рівень</span><input name="minLevel" type="number" min="1" value="1" /><small>З якого рівня можна купити</small></label>
+              <label class="field"><span>+ Сила</span><input name="strength" type="number" value="0" /><small>Збільшує шкоду: +1,5…2,4 за очко</small></label>
+              <label class="field"><span>+ Спритність</span><input name="agility" type="number" value="0" /><small>Ухилення від ударів</small></label>
+              <label class="field"><span>+ Інтуїція</span><input name="intuition" type="number" value="0" /><small>Шанс критичного удару</small></label>
+              <label class="field"><span>+ Витривалість</span><input name="endurance" type="number" value="0" /><small>+10 HP за очко</small></label>
+              <label class="field"><span>+ Мінімальна шкода</span><input name="damageMin" type="number" value="0" /><small>Додається до найслабшого удару</small></label>
+              <label class="field"><span>+ Максимальна шкода</span><input name="damageMax" type="number" value="0" /><small>Додається до найсильнішого удару</small></label>
+              <label class="field"><span>+ Броня</span><input name="armor" type="number" value="0" /><small>Кожен удар по вас слабший на 0,45 за одиницю</small></label>
+              <label class="field field-wide"><span>Опис</span><input name="description" placeholder="Короткий опис для магазину" /></label>
+            </div>
             <button class="btn btn-success btn-sm" type="submit">Додати товар</button>
           </form>
 
