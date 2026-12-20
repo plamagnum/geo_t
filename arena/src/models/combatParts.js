@@ -21,4 +21,32 @@ const effectSchema = new mongoose.Schema(
   { _id: false }
 );
 
-module.exports = { tacticsSchema, effectSchema };
+// Знімок бойових характеристик на початок бою.
+const snapshotStatsSchema = new mongoose.Schema(
+  {
+    strength: { type: Number, default: 5 },
+    agility: { type: Number, default: 5 },
+    intuition: { type: Number, default: 5 },
+    endurance: { type: Number, default: 5 },
+    damageMin: { type: Number, default: 0 },
+    damageMax: { type: Number, default: 0 },
+    armor: { type: Number, default: 0 },
+    weaponType: { type: String, default: 'fists' },
+  },
+  { _id: false }
+);
+
+const logEntrySchema = new mongoose.Schema(
+  {
+    round: { type: Number, required: true },
+    text: { type: String, required: true },
+    type: {
+      type: String,
+      enum: ['hit', 'crit', 'block', 'dodge', 'technique', 'system'],
+      default: 'system',
+    },
+  },
+  { _id: false }
+);
+
+module.exports = { tacticsSchema, effectSchema, snapshotStatsSchema, logEntrySchema };

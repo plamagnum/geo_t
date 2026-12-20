@@ -87,6 +87,8 @@ const pvpBattleSchema = new mongoose.Schema(
     },
     winnerName: { type: String, default: null },
     isDraw: { type: Boolean, default: false },
+    // Кулачний бій: обидва без речей і зброї.
+    fists: { type: Boolean, default: false },
     // Хтось здався; нагорода переможцю.
     fled: { type: Boolean, default: false },
     reward: {

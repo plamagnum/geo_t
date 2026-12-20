@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 // Журнал подій арени: входи, бої, покупки, нагороди, зміни адміністратором.
 // gold/xp — зміна золота й досвіду гравця. ip і ua (браузер) — того, хто виконав дію;
 // їх стирають через LOG_RETENTION_DAYS (services/events.js), а саму подію лишають для статистики.
-const EVENT_TYPES = ['login', 'sso', 'register', 'pve', 'pvp', 'buy', 'sell', 'study', 'quiz', 'admin'];
+const EVENT_TYPES = ['login', 'sso', 'register', 'pve', 'pvp', 'group', 'heal', 'buy', 'sell', 'study', 'quiz', 'admin'];
 
 const arenaEventSchema = new mongoose.Schema(
   {

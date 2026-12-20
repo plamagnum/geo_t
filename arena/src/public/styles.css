@@ -881,3 +881,29 @@ code {
 .set-tier { color: var(--muted); }
 .set-tier.on { color: var(--emerald); font-weight: 600; }
 .field small .set-tier { font-size: 11px; }
+
+/* ---- Травми, відновлення HP, кулачні та групові бої ---- */
+.vitals-line { margin-top: 6px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.injury-line { color: #f0a35e; }
+.warn-text { color: #f0a35e !important; }
+.fists-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.group-create { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 10px 0; }
+.group-create label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.group-create label.fists-toggle { flex-direction: row; }
+.group-create select { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; }
+.group-card .bot-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.group-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.group-team { display: flex; flex-direction: column; gap: 8px; }
+.group-team h3 { margin: 0; font-size: 14px; color: var(--gold); }
+.group-team.ffa { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.group-fighter { position: relative; display: block; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.group-fighter input[type='radio'] { position: absolute; opacity: 0; pointer-events: none; }
+.group-fighter.me { border-color: var(--emerald); }
+.group-fighter.dead { opacity: 0.5; }
+.group-fighter.targetable { cursor: pointer; }
+.group-fighter.targetable:hover { border-color: var(--gold-dark); }
+.group-fighter:has(input:checked) { border-color: var(--crimson); background: rgba(201, 59, 59, 0.14); }
+.group-fighter-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 14px; }
+.group-fighter-status { margin-left: auto; font-size: 12px; color: var(--muted); }
+.group-fighter:has(input:checked) .group-fighter-status::before { content: '🎯 ціль · '; color: var(--crimson); }

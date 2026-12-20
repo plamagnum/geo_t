@@ -1,9 +1,10 @@
 const express = require('express');
 const User = require('../models/User');
-const Battle = require('../models/Battle');
 const PvpBattle = require('../models/PvpBattle');
 const { requireAuth } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
+const { busyReason } = require('../services/busy');
+const V = require('../services/vitals');
 const { ZONES, BLOCK_PAIRS } = require('../services/combatEngine');
 const { loadoutOf, normTactics, techniqueError, resolveRound, effectsView } = require('../services/techniques');
 
@@ -45,6 +46,7 @@ function formatBattleForUser(battle, userId) {
     myPendingTechnique: (isChallenger ? battle.pendingMoves?.challenger?.technique : battle.pendingMoves?.opponent?.technique) || null,
     myMoveSubmitted: myPending,
     opponentMoveSubmitted: oppPending,
+    fists: Boolean(battle.fists),
     winnerId: battle.winnerId,
     winnerName: battle.winnerName,
     isDraw: battle.isDraw,
@@ -73,10 +75,16 @@ router.get('/state', async (req, res) => {
         .limit(8),
     ]);
 
+    // Розрив у рівнях: які виклики гравець не може прийняти й чому.
+    const rivals = await User.find({ _id: { $in: openChallenges.map((c) => c.challengerId) } }).select('level role');
+    const rivalMap = new Map(rivals.map((r) => [String(r._id), r]));
     return res.json({
       user: req.user.toSafeJSON(),
       myBattle: formatBattleForUser(myBattle, uid),
-      openChallenges: openChallenges.map((c) => formatBattleForUser(c, uid)),
+      openChallenges: openChallenges.map((c) => ({
+        ...formatBattleForUser(c, uid),
+        blockedReason: V.levelGapError([req.user, rivalMap.get(String(c.challengerId)) || { level: c.challengerLevel }]),
+      })),
       history: recentHistory.map((h) => formatBattleForUser(h, uid)),
     });
   } catch (err) {
@@ -88,39 +96,32 @@ router.get('/state', async (req, res) => {
 router.post('/challenges', async (req, res) => {
   try {
     const uid = req.user._id;
-    const [activePve, activePvp] = await Promise.all([
-      Battle.findOne({ playerId: uid, status: 'active' }),
-      PvpBattle.findOne({
-        status: { $in: ['waiting', 'active'] },
-        $or: [{ challengerId: uid }, { opponentId: uid }],
-      }),
-    ]);
-
-    if (activePve) {
-      return res.status(400).json({ error: 'Спочатку завершіть поточний бій проти бота' });
-    }
-    if (activePvp) {
-      return res.status(400).json({ error: 'У вас уже є активна заявка або PvP-бій' });
+    const fists = Boolean(req.body?.fists);
+    const busy = await busyReason(uid);
+    if (busy) {
+      return res.status(400).json({ error: busy });
     }
     if (req.user.hp <= 0) {
-      return res.status(400).json({ error: 'Здоров\'я на нулі. Відновіть HP перед викликом.' });
+      return res.status(400).json({ error: 'Здоров\'я на нулі. Зачекайте, поки HP відновиться.' });
     }
 
+    const vitals = req.user.combatVitals({ fists });
     const battle = await PvpBattle.create({
       challengerId: uid,
       challengerName: req.user.username,
       challengerLevel: req.user.level,
-      challengerHp: req.user.hp,
-      challengerMaxHp: req.user.maxHp,
-      challengerStats: req.user.getEffectiveStats(),
+      challengerHp: vitals.hp,
+      challengerMaxHp: vitals.maxHp,
+      challengerStats: req.user.getCombatStats({ fists }),
       challengerTechniques: loadoutOf(req.user),
+      fists,
       status: 'waiting',
       round: 0,
       log: [
         {
           round: 0,
           type: 'system',
-          text: `${req.user.username} [Рів. ${req.user.level}] кинув виклик на PvP арені. Очікування супротивника...`,
+          text: `${req.user.username} [Рів. ${req.user.level}] кинув виклик${fists ? ' на кулачний бій' : ''} на PvP арені. Очікування супротивника...`,
         },
       ],
     });
@@ -154,19 +155,12 @@ router.post('/challenges/:id/cancel', async (req, res) => {
 router.post('/challenges/:id/accept', async (req, res) => {
   try {
     const uid = req.user._id;
-    const [activePve, activePvp] = await Promise.all([
-      Battle.findOne({ playerId: uid, status: 'active' }),
-      PvpBattle.findOne({
-        status: { $in: ['waiting', 'active'] },
-        $or: [{ challengerId: uid }, { opponentId: uid }],
-      }),
-    ]);
-
-    if (activePve || activePvp) {
-      return res.status(400).json({ error: 'У вас уже є активний бій або відкрита заявка' });
+    const busy = await busyReason(uid);
+    if (busy) {
+      return res.status(400).json({ error: busy });
     }
     if (req.user.hp <= 0) {
-      return res.status(400).json({ error: 'Здоров\'я на нулі. Спочатку відновіть HP.' });
+      return res.status(400).json({ error: 'Здоров\'я на нулі. Зачекайте, поки HP відновиться.' });
     }
 
     const battle = await PvpBattle.findOne({ _id: req.params.id, status: 'waiting' });
@@ -177,12 +171,32 @@ router.post('/challenges/:id/accept', async (req, res) => {
       return res.status(400).json({ error: 'Не можна прийняти власний виклик' });
     }
 
+    const challenger = await User.findById(battle.challengerId);
+    if (challenger) {
+      await challenger.populateGear();
+      challenger.applyRegen();
+    }
+    const gap = V.levelGapError([req.user, challenger || { level: battle.challengerLevel }]);
+    if (gap) {
+      return res.status(400).json({ error: gap });
+    }
+    // Знімок суперника — на момент початку бою (HP могли відновитися, травма — минути).
+    if (challenger) {
+      const cv = challenger.combatVitals({ fists: battle.fists });
+      battle.challengerLevel = challenger.level;
+      battle.challengerHp = Math.max(1, cv.hp);
+      battle.challengerMaxHp = cv.maxHp;
+      battle.challengerStats = challenger.getCombatStats({ fists: battle.fists });
+      battle.challengerTechniques = loadoutOf(challenger);
+    }
+
+    const vitals = req.user.combatVitals({ fists: battle.fists });
     battle.opponentId = uid;
     battle.opponentName = req.user.username;
     battle.opponentLevel = req.user.level;
-    battle.opponentHp = req.user.hp;
-    battle.opponentMaxHp = req.user.maxHp;
-    battle.opponentStats = req.user.getEffectiveStats();
+    battle.opponentHp = vitals.hp;
+    battle.opponentMaxHp = vitals.maxHp;
+    battle.opponentStats = req.user.getCombatStats({ fists: battle.fists });
     battle.opponentTechniques = loadoutOf(req.user);
     battle.status = 'active';
     battle.round = 1;
@@ -284,11 +298,11 @@ router.post('/battles/:id/turn', async (req, res) => {
 
       if (challengerUser) {
         await challengerUser.populateGear();
-        challengerUser.hp = battle.challengerHp;
+        challengerUser.setHp(battle.challengerHp);
       }
       if (opponentUser) {
         await opponentUser.populateGear();
-        opponentUser.hp = battle.opponentHp;
+        opponentUser.setHp(battle.opponentHp);
       }
 
       if (battle.challengerHp <= 0 && battle.opponentHp <= 0) {
@@ -318,7 +332,7 @@ router.post('/battles/:id/turn', async (req, res) => {
           leveledUp = winner.addXp(xpGain);
         }
         if (loser) {
-          loser.losses += 1;
+          loser.applyDefeat();
         }
 
         battle.log.push({
@@ -326,7 +340,7 @@ router.post('/battles/:id/turn', async (req, res) => {
           type: 'system',
           text: `Переміг ${battle.winnerName}! Нагорода: +${xpGain} XP та +${goldGain} золота.${
             leveledUp ? ' Підвищено рівень!' : ''
-          }`,
+          } Переможений отримав легку травму на ${V.INJURY_MINUTES} хв.`,
         });
       } else {
         battle.round += 1;
@@ -383,6 +397,7 @@ router.post('/battles/:id/flee', async (req, res) => {
     ]);
     if (winner) {
       await winner.populateGear();
+      winner.setHp(challengerFled ? battle.opponentHp : battle.challengerHp);
       winner.wins += 1;
       winner.gold += 35;
       winner.addXp(50);
@@ -390,7 +405,7 @@ router.post('/battles/:id/flee', async (req, res) => {
     }
     if (loser) {
       await loser.populateGear();
-      loser.losses += 1;
+      loser.applyDefeat({ hp: challengerFled ? battle.challengerHp : battle.opponentHp });
       await loser.save();
     }
     await battle.save();

@@ -28,6 +28,20 @@ const state = {
   pvpTechRound: null,
   weaponTypes: {},
   sets: {},
+  // Групові бої: свій бій, бій, який доглядаємо (після вибуття чи кінця), заявки, історія.
+  groupBattle: null,
+  groupRecent: null,
+  groupWatchId: null,
+  groupOpen: [],
+  groupHistory: [],
+  groupPollTimer: null,
+  groupTechnique: null,
+  groupTechRound: null,
+  groupTarget: null,
+  groupDeadline: null,
+  // Різниця годинників клієнта й сервера (для відліку відновлення HP).
+  clockSkew: 0,
+  userRef: null,
 };
 
 const TACTIC_KEYS = ['hit', 'crit', 'block', 'dodge', 'wound'];
@@ -213,6 +227,7 @@ $('auth-form').addEventListener('submit', async (e) => {
 
 $('btn-logout').addEventListener('click', () => {
   stopPvpPolling();
+  stopGroupPolling();
   localStorage.removeItem('combats_token');
   state.token = '';
   state.user = null;
@@ -226,7 +241,7 @@ $('btn-logout').addEventListener('click', () => {
 
 function switchMainTab(tab) {
   state.currentTab = tab;
-  ['arena', 'pvp', 'shop', 'study', 'admin'].forEach((t) => {
+  ['arena', 'pvp', 'group', 'shop', 'study', 'admin'].forEach((t) => {
     $(`nav-${t}`).classList.toggle('active', t === tab);
     $(`view-${t}`).classList.toggle('hidden', t !== tab);
   });
@@ -236,6 +251,12 @@ function switchMainTab(tab) {
     startPvpPolling();
   } else {
     stopPvpPolling();
+  }
+  if (tab === 'group') {
+    loadGroupState();
+    startGroupPolling();
+  } else {
+    stopGroupPolling();
   }
 
   if (tab === 'shop') {
@@ -252,6 +273,7 @@ function switchMainTab(tab) {
 
 $('nav-arena').addEventListener('click', () => switchMainTab('arena'));
 $('nav-pvp').addEventListener('click', () => switchMainTab('pvp'));
+$('nav-group').addEventListener('click', () => switchMainTab('group'));
 $('nav-shop').addEventListener('click', () => switchMainTab('shop'));
 $('nav-admin').addEventListener('click', () => switchMainTab('admin'));
 $('nav-study').addEventListener('click', () => switchMainTab('study'));
@@ -270,8 +292,7 @@ function renderCharacter() {
 
   $('char-name').textContent = u.username;
   $('char-level').textContent = `Рівень ${u.level}`;
-  $('char-hp-text').textContent = `${u.hp} / ${u.maxHp}`;
-  $('char-hp-bar').style.width = `${Math.max(0, Math.min(100, (u.hp / u.maxHp) * 100))}%`;
+  renderVitals();
 
   const nextXp = u.nextLevelXp || u.level * 100;
   $('char-xp-text').textContent = `${u.xp} / ${nextXp}`;
@@ -341,12 +362,83 @@ function renderCharacter() {
   });
 }
 
+// ---- Здоров'я поза боєм: відновлення з часом, травма, лікування ----
+
+function fmtClock(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+// Оцінка HP зараз (сервер рахує так само: services/vitals.js → regenStep).
+function estimateHp(u) {
+  if (state.userRef !== u) {
+    state.userRef = u;
+    state.clockSkew = u.regen?.serverNow ? Date.now() - u.regen.serverNow : 0;
+  }
+  if (!u.regen || !u.regen.hpAt || u.hp >= u.maxHp) return u.hp;
+  const msPerHp = (u.regen.fullMinutes * 60000) / u.maxHp;
+  const since = Date.now() - state.clockSkew - new Date(u.regen.hpAt).getTime();
+  return Math.min(u.maxHp, u.hp + Math.floor(Math.max(0, since) / msPerHp));
+}
+
+function healPriceFor(u, hp) {
+  if (u.role === 'admin') return 0;
+  if (!u.regen?.fullHealPrice) return null;
+  const missing = u.maxHp - hp;
+  if (missing <= 0) return 0;
+  return Math.max(5, Math.ceil((u.regen.fullHealPrice * missing) / u.maxHp));
+}
+
+function renderVitals() {
+  const u = state.user;
+  if (!u) return;
+  const hp = estimateHp(u);
+  $('char-hp-text').textContent = `${hp} / ${u.maxHp}`;
+  $('char-hp-bar').style.width = `${Math.max(0, Math.min(100, (hp / u.maxHp) * 100))}%`;
+
+  const lines = [];
+  if (u.injury) {
+    const left = new Date(u.injury.until).getTime() - (Date.now() - state.clockSkew);
+    if (left > 0) {
+      lines.push(`<div class="injury-line">🤕 ${escapeHtml(u.injury.label)}: −${u.injury.percent}% сили, спритності й інтуїції ще ${fmtClock(left)}</div>`);
+    }
+  }
+  if (hp < u.maxHp && u.regen) {
+    const msPerHp = (u.regen.fullMinutes * 60000) / u.maxHp;
+    lines.push(`<div class="muted">❤️ Відновлюється само: до повного ≈ ${fmtClock((u.maxHp - hp) * msPerHp)} (з нуля — ${u.regen.fullMinutes} хв)</div>`);
+  }
+  $('char-vitals').innerHTML = lines.join('');
+
+  const btn = $('btn-heal');
+  const price = healPriceFor(u, hp);
+  if (u.role === 'admin') {
+    btn.textContent = '⚡ Миттєве відновлення (адмін)';
+    btn.disabled = hp >= u.maxHp && !u.injury;
+  } else if (price == null) {
+    btn.textContent = `💰 Лікування за золото — з ${u.regen?.quickHealLevel || 3} рівня`;
+    btn.disabled = true;
+  } else {
+    btn.textContent = hp >= u.maxHp ? 'Здоров\'я повне' : `💰 Вилікуватися за ${price} зол.`;
+    btn.disabled = hp >= u.maxHp || u.gold < price;
+  }
+}
+
+// Щосекунди: відлік HP і травми, таймер ходу групового бою.
+setInterval(() => {
+  if (!state.user) return;
+  renderVitals();
+  if (state.groupDeadline && state.currentTab === 'group') {
+    const el = $('group-timer');
+    if (el) el.textContent = `⏱ ${fmtClock(state.groupDeadline - Date.now())}`;
+  }
+}, 1000);
+
 $('btn-heal').addEventListener('click', async () => {
   try {
     const data = await api('/api/game/heal', { method: 'POST' });
     state.user = data.user;
     renderCharacter();
-    showToast('Здоров\'я повністю відновлено!');
+    showToast(data.price ? `Здоров'я відновлено за ${data.price} золота` : 'Здоров\'я повністю відновлено!');
   } catch (err) {
     showToast(err.message, true);
   }
@@ -431,7 +523,7 @@ function renderBattle() {
   $('bot-lobby').classList.add('hidden');
   $('battle-arena').classList.remove('hidden');
 
-  $('battle-round').textContent = battle.round;
+  $('battle-round').textContent = `${battle.round}${battle.fists ? ' • 🥊 кулачний' : ''}`;
   $('vs-player-name').textContent = `${state.user.username} [Рів. ${state.user.level}]`;
   $('vs-player-hp').textContent = `${battle.playerHp} / ${battle.playerMaxHp}`;
   $('vs-player-bar').style.width = `${Math.max(0, (battle.playerHp / battle.playerMaxHp) * 100)}%`;
@@ -450,7 +542,7 @@ function renderBattle() {
     if (battle.status === 'won') {
       $('battle-finish-text').textContent = `Перемога! +${battle.reward?.xp || 0} XP та +${battle.reward?.gold || 0} золота.`;
     } else if (battle.status === 'lost') {
-      $('battle-finish-text').textContent = 'Поразка! Відновіть HP та спробуйте знову.';
+      $('battle-finish-text').textContent = 'Поразка! Легка травма на 10 хв. HP відновлюється само — зачекайте або вилікуйтеся.';
     } else {
       $('battle-finish-text').textContent = 'Нічия!';
     }
@@ -481,7 +573,7 @@ async function startBattle(botId) {
   try {
     const data = await api('/api/game/battles/start', {
       method: 'POST',
-      body: JSON.stringify({ botId }),
+      body: JSON.stringify({ botId, fists: $('pve-fists').checked }),
     });
     state.activeBattle = data.battle;
     state.user = data.user;
@@ -894,7 +986,7 @@ function renderPvp() {
     $('pvp-lobby').classList.add('hidden');
     $('pvp-arena').classList.remove('hidden');
 
-    $('pvp-round').textContent = b.round;
+    $('pvp-round').textContent = `${b.round}${b.fists ? ' • 🥊 кулачний' : ''}`;
     $('pvp-c-name').textContent = `${b.challengerName} [Рів. ${b.challengerLevel}]`;
     $('pvp-c-hp').textContent = `${b.challengerHp} / ${b.challengerMaxHp}`;
     $('pvp-c-bar').style.width = `${Math.max(0, (b.challengerHp / b.challengerMaxHp) * 100)}%`;
@@ -923,7 +1015,7 @@ function renderPvp() {
       statusBanner.classList.add('hidden');
       $('pvp-finish-text').textContent = b.isDraw
         ? 'PvP дуель завершилась нічиєю!'
-        : `Переможець дуелі: ${b.winnerName}!`;
+        : `Переможець дуелі: ${b.winnerName}!${String(b.winnerId) !== String(state.user.id) ? ' Ви отримали легку травму на 10 хв.' : ''}`;
     }
 
     if (state.pvpTechRound !== b.round) {
@@ -979,11 +1071,13 @@ function renderPvp() {
         <div>
           <h3>${escapeHtml(ch.challengerName)}</h3>
           <div class="bot-meta">Рівень ${ch.challengerLevel} • HP: ${ch.challengerHp}/${ch.challengerMaxHp}</div>
+          ${ch.fists ? '<div class="bot-meta">🥊 Кулачний бій: без речей і зброї</div>' : ''}
+          ${!isMine && ch.blockedReason ? `<div class="bot-meta warn-text">${escapeHtml(ch.blockedReason)}</div>` : ''}
         </div>
         ${
           isMine
             ? '<span class="badge badge-gold">Ваша заявка</span>'
-            : `<button class="btn btn-primary btn-sm" data-accept-pvp="${ch.id}">Прийняти бій!</button>`
+            : `<button class="btn btn-primary btn-sm" data-accept-pvp="${ch.id}" ${ch.blockedReason ? 'disabled' : ''}>Прийняти бій!</button>`
         }
       `;
       list.appendChild(card);
@@ -1027,7 +1121,7 @@ function renderPvp() {
 
 $('btn-pvp-create').addEventListener('click', async () => {
   try {
-    const res = await api('/api/pvp/challenges', { method: 'POST' });
+    const res = await api('/api/pvp/challenges', { method: 'POST', body: JSON.stringify({ fists: $('pvp-fists').checked }) });
     state.pvpMyBattle = res.battle;
     showToast('Заявку на PvP створено');
     await loadPvpState();
@@ -1085,6 +1179,291 @@ $('btn-pvp-flee').addEventListener('click', async () => {
 $('btn-pvp-back').addEventListener('click', async () => {
   state.pvpMyBattle = null;
   await loadPvpState();
+});
+
+// ==================== ГРУПОВІ БОЇ ====================
+
+const GROUP_RESULT = {
+  won: { label: 'Перемога', cls: 'status-won' },
+  lost: { label: 'Поразка', cls: 'status-lost' },
+  fled: { label: 'Втеча', cls: 'status-lost' },
+  draw: { label: 'Нічия', cls: 'status-draw' },
+};
+
+function startGroupPolling() {
+  stopGroupPolling();
+  state.groupPollTimer = setInterval(() => {
+    if (state.currentTab === 'group' && state.token) loadGroupState(true);
+  }, 2500);
+}
+
+function stopGroupPolling() {
+  if (state.groupPollTimer) {
+    clearInterval(state.groupPollTimer);
+    state.groupPollTimer = null;
+  }
+}
+
+async function loadGroupState(silent = false) {
+  try {
+    const data = await api('/api/group/state');
+    state.user = data.user;
+    state.groupBattle = data.myBattle;
+    state.groupRecent = data.recent;
+    state.groupOpen = data.open;
+    state.groupHistory = data.history;
+    renderCharacter();
+    renderGroup();
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+// Який бій показувати на арені: свій активний або той, що доглядаємо (вибули / щойно скінчився).
+function groupShown() {
+  const b = state.groupBattle;
+  if (b && b.status === 'active') {
+    state.groupWatchId = b.id;
+    return b;
+  }
+  const r = state.groupRecent;
+  if (r && r.id === state.groupWatchId) return r;
+  return null;
+}
+
+function teamTitle(b, team) {
+  return b.teamNames ? b.teamNames[team] || `Команда ${team + 1}` : null;
+}
+
+function groupFighterHtml(b, p, canTarget) {
+  const pct = p.maxHp ? Math.max(0, (p.hp / p.maxHp) * 100) : 0;
+  const status = !p.alive ? (p.fled ? '🏳️ вибув' : '☠️ впав') : p.moved ? '✅ походив' : '⌛ думає';
+  const checked = state.groupTarget === String(p.userId) ? 'checked' : '';
+  return `
+    <label class="group-fighter${p.isMe ? ' me' : ''}${p.alive ? '' : ' dead'}${canTarget ? ' targetable' : ''}">
+      ${canTarget ? `<input type="radio" name="groupTarget" value="${p.userId}" ${checked} />` : ''}
+      <div class="group-fighter-head">
+        <strong>${escapeHtml(p.username)}</strong> <span class="muted">[${p.level}]</span>${p.isMe ? ' <span class="badge">ви</span>' : ''}
+        <span class="group-fighter-status">${status}</span>
+      </div>
+      <div class="bar-label"><span>HP</span><span>${p.hp} / ${p.maxHp}</span></div>
+      <div class="progress-track"><div class="progress-fill ${p.isMe ? 'hp-fill' : 'bot-hp-fill'}" style="width: ${pct}%"></div></div>
+      ${p.effects?.length ? `<div class="tactics-effects">${p.effects.map((e) => `<span class="badge">${escapeHtml(e.name)}: ${e.rounds} р.</span>`).join(' ')}</div>` : ''}
+    </label>`;
+}
+
+function renderGroupArena(b) {
+  $('group-lobby').classList.add('hidden');
+  $('group-arena').classList.remove('hidden');
+  const me = b.me || {};
+  const isActive = b.status === 'active';
+  const canAct = isActive && me.alive && !me.moved;
+
+  $('group-title').textContent = `${b.modeLabel}${b.fists ? ' • 🥊 кулачний' : ''}`;
+  $('group-round').textContent = b.round;
+  state.groupDeadline = isActive && b.secondsLeft != null ? Date.now() + b.secondsLeft * 1000 : null;
+  $('group-timer').classList.toggle('hidden', !state.groupDeadline);
+  if (state.groupDeadline) $('group-timer').textContent = `⏱ ${fmtClock(state.groupDeadline - Date.now())}`;
+
+  // Ціль: лишаємо вибрану, якщо вона ще жива; інакше — перший живий суперник.
+  const enemies = b.participants.filter((p) => p.alive && p.team !== me.team);
+  if (!enemies.some((p) => String(p.userId) === state.groupTarget)) {
+    state.groupTarget = enemies.length ? String(enemies[0].userId) : null;
+  }
+
+  const teams = [...new Set(b.participants.map((p) => p.team))].sort((x, y) => x - y);
+  const columns = b.teamNames
+    ? teams.map((t) => `
+        <div class="group-team${t === me.team ? ' mine' : ''}">
+          <h3>${escapeHtml(teamTitle(b, t))}${t === me.team ? ' (ваша)' : ''}</h3>
+          ${b.participants.filter((p) => p.team === t).map((p) => groupFighterHtml(b, p, canAct && p.alive && p.team !== me.team)).join('')}
+        </div>`)
+    : [`<div class="group-team ffa">${b.participants.map((p) => groupFighterHtml(b, p, canAct && p.alive && !p.isMe)).join('')}</div>`];
+  $('group-teams').innerHTML = columns.join('');
+  $('group-teams').querySelectorAll('input[name="groupTarget"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      state.groupTarget = input.value;
+    });
+  });
+
+  const status = $('group-status');
+  status.classList.toggle('hidden', !isActive);
+  if (isActive) {
+    const waiting = b.participants.filter((p) => p.alive && !p.moved).length;
+    if (!me.alive) status.textContent = '👀 Ви вибули з бою. Можна доглянути, чим скінчиться.';
+    else if (me.moved) status.textContent = `⏳ Хід прийнято${me.pendingTechnique ? ` (прийом «${techName(me.pendingTechnique)}»)` : ''}. Чекаємо ще ${waiting} ${waiting === 1 ? 'бійця' : 'бійців'}…`;
+    else status.textContent = '⚔️ Оберіть суперника (клік по картці), зону удару й блок. Хто не встигне — б\'є навмання.';
+  }
+
+  if (state.groupTechRound !== b.round) {
+    state.groupTechRound = b.round;
+    state.groupTechnique = null;
+  }
+  $('group-my-tactics').classList.toggle('hidden', !isActive || !me.alive);
+  $('group-techniques').classList.toggle('hidden', !canAct);
+  if (isActive && me.alive) renderTactics('group-my-tactics', 'Ваші очки тактик', me.tactics, me.effects);
+  if (canAct) {
+    renderTechBar('group-techniques', me.techniques || [], me.tactics, state.groupTechnique, (key) => {
+      state.groupTechnique = key;
+      renderGroup();
+    });
+  }
+  $('group-controls').classList.toggle('hidden', !canAct);
+  $('group-action-row').classList.toggle('hidden', !canAct);
+  $('btn-group-flee').classList.toggle('hidden', !isActive || !me.alive);
+
+  const finished = b.status === 'finished';
+  $('group-finish').classList.toggle('hidden', isActive && me.alive);
+  if (!isActive || !me.alive) {
+    const res = GROUP_RESULT[me.result] || null;
+    let text = finished ? 'Бій завершено.' : 'Ви вибули з бою.';
+    if (res) text += ` Ваш результат: ${res.label}.`;
+    if (me.result === 'won') text += ` +${me.reward?.xp || 0} XP, +${me.reward?.gold || 0} золота.`;
+    if (me.result === 'lost' || me.result === 'fled') text += ` ${b.mode === 'ffa' ? 'Важка' : 'Легка'} травма на 10 хв.`;
+    $('group-finish-text').textContent = text;
+  }
+
+  const logEl = $('group-log');
+  logEl.innerHTML = '';
+  [...b.log].reverse().forEach((entry) => {
+    const row = document.createElement('div');
+    row.className = `log-entry log-${entry.type}`;
+    row.textContent = `[Раунд ${entry.round}] ${entry.text}`;
+    logEl.appendChild(row);
+  });
+}
+
+function renderGroup() {
+  const shown = groupShown();
+  if (shown) {
+    renderGroupArena(shown);
+    return;
+  }
+  state.groupDeadline = null;
+  $('group-lobby').classList.remove('hidden');
+  $('group-arena').classList.add('hidden');
+  $('group-size-wrap').classList.toggle('hidden', $('group-mode').value !== 'ffa');
+
+  const mine = state.groupBattle && state.groupBattle.status === 'waiting' ? state.groupBattle : null;
+  $('btn-group-create').disabled = Boolean(mine);
+  const waitBox = $('group-waiting');
+  waitBox.classList.toggle('hidden', !mine);
+  if (mine) {
+    const need = mine.size - mine.participants.length;
+    waitBox.innerHTML = `
+      <div>⏳ Ви записані в бій ${escapeHtml(mine.modeLabel)}${mine.fists ? ' (🥊 кулачний)' : ''}: ${mine.participants.length} з ${mine.size}.
+        ${need > 0 ? `Чекаємо ще ${need}.` : ''}
+        ${mine.mode === 'ffa' && mine.isCreator ? 'Можна почати від 3 бійців.' : ''}</div>
+      <div class="header-actions">
+        ${mine.canStart && mine.isCreator ? '<button id="btn-group-start" class="btn btn-primary btn-sm" type="button">Почати бій</button>' : ''}
+        <button id="btn-group-leave" class="btn btn-danger btn-sm" type="button">Вийти із заявки</button>
+      </div>`;
+    $('btn-group-leave').addEventListener('click', () => groupAction(`/api/group/${mine.id}/leave`, 'Ви вийшли із заявки'));
+    if ($('btn-group-start')) $('btn-group-start').addEventListener('click', () => groupAction(`/api/group/${mine.id}/start`, 'Бій розпочато!'));
+  }
+
+  const list = $('group-open-list');
+  if (!state.groupOpen.length) {
+    list.innerHTML = '<div class="muted">Відкритих наборів немає. Зберіть бій першим!</div>';
+  } else {
+    list.innerHTML = state.groupOpen.map((b) => {
+      const inIt = b.participants.some((p) => p.isMe);
+      const teams = b.teamNames
+        ? b.teamNames.map((name, t) => {
+            const members = b.participants.filter((p) => p.team === t);
+            const free = b.perTeam - members.length;
+            const canJoin = !inIt && !mine && free > 0 && !b.blockedReason;
+            return `<div class="bot-meta"><strong>${escapeHtml(name)}</strong>: ${members.map((p) => `${escapeHtml(p.username)} [${p.level}]`).join(', ') || '—'}
+              ${free > 0 ? `<span class="muted">(${free} вільн.)</span>` : ''}
+              ${canJoin ? `<button class="btn btn-primary btn-xs" data-group-join="${b.id}" data-team="${t}">До «${escapeHtml(name)}»</button>` : ''}</div>`;
+          }).join('')
+        : `<div class="bot-meta">${b.participants.map((p) => `${escapeHtml(p.username)} [${p.level}]`).join(', ')} — ${b.participants.length} з ${b.size}</div>
+           ${!inIt && !mine && !b.blockedReason ? `<button class="btn btn-primary btn-sm" data-group-join="${b.id}">Приєднатися</button>` : ''}`;
+      return `<div class="bot-card group-card">
+        <div>
+          <h3>${escapeHtml(b.modeLabel)}${b.fists ? ' 🥊' : ''}</h3>
+          ${teams}
+          ${!inIt && b.blockedReason ? `<div class="bot-meta warn-text">${escapeHtml(b.blockedReason)}</div>` : ''}
+          ${inIt ? '<span class="badge badge-gold">Ви тут</span>' : ''}
+        </div>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('[data-group-join]').forEach((btn) => {
+      btn.addEventListener('click', () => groupAction(`/api/group/${btn.dataset.groupJoin}/join`, 'Ви в бою!', { team: btn.dataset.team != null ? Number(btn.dataset.team) : undefined }));
+    });
+  }
+
+  const hist = $('group-history');
+  if (!state.groupHistory.length) {
+    hist.innerHTML = '<div class="muted">Ви ще не брали участі в групових боях.</div>';
+  } else {
+    hist.innerHTML = state.groupHistory.map((h) => {
+      const res = GROUP_RESULT[h.me?.result] || { label: '—', cls: '' };
+      const names = h.participants.map((p) => escapeHtml(p.username)).join(', ');
+      return `<div class="history-item">
+        <span>${escapeHtml(h.modeLabel)}${h.fists ? ' 🥊' : ''}: ${names} (${h.round} раунд.)</span>
+        <span class="${res.cls}">${res.label}${h.me?.result === 'won' ? ` (+${h.me.reward.xp} XP)` : ''}</span>
+      </div>`;
+    }).join('');
+  }
+}
+
+async function groupAction(path, okText, body = {}) {
+  try {
+    const res = await api(path, { method: 'POST', body: JSON.stringify(body) });
+    if (res.battle && res.battle.status === 'active') state.groupWatchId = res.battle.id;
+    if (okText) showToast(okText);
+    await loadGroupState();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+$('group-mode').addEventListener('change', () => {
+  $('group-size-wrap').classList.toggle('hidden', $('group-mode').value !== 'ffa');
+});
+
+$('btn-group-create').addEventListener('click', () => groupAction('/api/group/create', 'Набір у бій відкрито', {
+  mode: $('group-mode').value,
+  size: Number($('group-size').value),
+  fists: $('group-fists').checked,
+}));
+
+$('btn-group-refresh').addEventListener('click', () => loadGroupState());
+
+$('btn-group-turn').addEventListener('click', async () => {
+  const b = groupShown();
+  if (!b) return;
+  const attackZone = document.querySelector('input[name="groupAttackZone"]:checked')?.value;
+  const blockPair = document.querySelector('input[name="groupBlockPair"]:checked')?.value;
+  if (!state.groupTarget) {
+    showToast('Оберіть суперника', true);
+    return;
+  }
+  try {
+    const res = await api(`/api/group/${b.id}/turn`, {
+      method: 'POST',
+      body: JSON.stringify({ targetId: state.groupTarget, attackZone, blockPair, technique: state.groupTechnique }),
+    });
+    state.groupTechnique = null;
+    state.groupBattle = res.battle;
+    renderGroup();
+    loadGroupState(true);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+$('btn-group-flee').addEventListener('click', async () => {
+  const b = groupShown();
+  if (!b || !window.confirm('Здатися? Це поразка й травма на 10 хв.')) return;
+  await groupAction(`/api/group/${b.id}/flee`, 'Ви покинули бій');
+});
+
+$('btn-group-back').addEventListener('click', () => {
+  state.groupWatchId = null;
+  state.groupDeadline = null;
+  renderGroup();
 });
 
 // ==================== ADMIN PANEL (CRUD + UPGRADES) ====================
@@ -1724,7 +2103,7 @@ function uaLabel(ua) {
 const fmtDate = (d) => (d ? new Date(d).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 const goldDelta = (g) => (g > 0 ? `<span class="gold-plus">+${g}</span>` : g < 0 ? `<span class="gold-minus">${g}</span>` : '<span class="muted">0</span>');
 const RESULT_LABELS = { won: 'перемога', lost: 'поразка', draw: 'нічия', fled: 'втеча' };
-const EVENT_LABELS = { login: 'вхід (пароль)', sso: 'вхід через сайт', register: 'новий персонаж', pve: 'бій з ботом', pvp: 'PvP-бій', buy: 'купив', sell: 'продав', study: 'нагорода за оцінку', quiz: 'питання за золото', admin: 'зміна адміністратором' };
+const EVENT_LABELS = { login: 'вхід (пароль)', sso: 'вхід через сайт', register: 'новий персонаж', pve: 'бій з ботом', pvp: 'PvP-бій', group: 'груповий бій', heal: 'лікування за золото', buy: 'купив', sell: 'продав', study: 'нагорода за оцінку', quiz: 'питання за золото', admin: 'зміна адміністратором' };
 
 function eventText(e) {
   let text = EVENT_LABELS[e.type] || e.type;

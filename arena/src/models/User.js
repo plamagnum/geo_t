@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { DEFAULT_TECHNIQUES, slotsFor } = require('../services/techniques');
 const { damageRange, weaponOf } = require('../services/combatEngine');
 const { setBonuses } = require('../services/sets');
+const V = require('../services/vitals');
 
 const statsSchema = new mongoose.Schema(
   {
@@ -72,6 +73,13 @@ const userSchema = new mongoose.Schema(
     lastUa: { type: String, default: '' },
     maxHp: { type: Number, default: 110, min: 10 },
     hp: { type: Number, default: 110, min: 0 },
+    // Від цього моменту HP відновлюється само (services/vitals.js → regenStep).
+    hpAt: { type: Date, default: null },
+    // Травма після поразки: слабшає сила, спритність, інтуїція до until.
+    injury: {
+      type: new mongoose.Schema({ severity: { type: String, enum: Object.keys(V.INJURIES) }, until: Date }, { _id: false }),
+      default: null,
+    },
   },
   { timestamps: true }
 );
@@ -109,7 +117,7 @@ userSchema.methods.getEquipmentBonuses = function getEquipmentBonuses() {
 
 userSchema.methods.getEffectiveStats = function getEffectiveStats() {
   const b = this.getEquipmentBonuses();
-  return {
+  return V.injuredStats({
     strength: this.stats.strength + b.strength,
     agility: this.stats.agility + b.agility,
     intuition: this.stats.intuition + b.intuition,
@@ -119,12 +127,61 @@ userSchema.methods.getEffectiveStats = function getEffectiveStats() {
     armor: b.armor,
     // Без зброї — кулаки; зброя без типу б'є як булава.
     weaponType: this.equipment?.weapon ? this.equipment.weapon.weaponType || 'mace' : 'fists',
-  };
+  }, this.injury);
 };
 
+// Характеристики для бою. Кулачний бій — без речей і комплектів, лише власні стати (і травма).
+userSchema.methods.getCombatStats = function getCombatStats({ fists = false } = {}) {
+  if (!fists) return this.getEffectiveStats();
+  return V.injuredStats({
+    strength: this.stats.strength,
+    agility: this.stats.agility,
+    intuition: this.stats.intuition,
+    endurance: this.stats.endurance,
+    damageMin: 0,
+    damageMax: 0,
+    armor: 0,
+    weaponType: 'fists',
+  }, this.injury);
+};
+
+function hpFor(endurance, level) {
+  return 60 + endurance * 10 + (level - 1) * 15;
+}
+
 userSchema.methods.computeMaxHp = function computeMaxHp() {
-  const eff = this.getEffectiveStats();
-  return 60 + eff.endurance * 10 + (this.level - 1) * 15;
+  return hpFor(this.getEffectiveStats().endurance, this.level);
+};
+
+// Здоров'я на бій: у кулачному бою максимум без бонусів речей до витривалості.
+userSchema.methods.combatVitals = function combatVitals({ fists = false } = {}) {
+  const maxHp = fists ? hpFor(this.stats.endurance, this.level) : this.maxHp;
+  return { hp: Math.min(this.hp, maxHp), maxHp };
+};
+
+// HP, що набігли з часу hpAt (у пам'яті; збережеться з наступним save).
+userSchema.methods.applyRegen = function applyRegen(now = Date.now()) {
+  const step = V.regenStep({ hp: this.hp, maxHp: this.maxHp, hpAt: this.hpAt, level: this.level }, now);
+  this.hp = step.hp;
+  this.hpAt = step.hpAt;
+  return step.gained;
+};
+
+// HP після бою чи лікування: відлік відновлення — з цього моменту.
+userSchema.methods.setHp = function setHp(hp, now = Date.now()) {
+  this.hp = Math.max(0, Math.min(hp, this.maxHp));
+  this.hpAt = new Date(now);
+};
+
+userSchema.methods.injure = function injure(severity = 'light', now = Date.now()) {
+  this.injury = V.nextInjury(this.injury, severity, now);
+};
+
+// Поразка: лічильник, травма (у бою «всі проти всіх» — важка) і HP, з якими гравець вийшов з бою.
+userSchema.methods.applyDefeat = function applyDefeat({ hp, severity = 'light' } = {}, now = Date.now()) {
+  this.losses += 1;
+  this.injure(severity, now);
+  if (hp != null) this.setHp(hp, now);
 };
 
 userSchema.methods.recalcVitals = function recalcVitals(fullHeal = false) {
@@ -159,6 +216,7 @@ userSchema.methods.populateGear = async function populateGear() {
 };
 
 userSchema.methods.toSafeJSON = function toSafeJSON() {
+  this.applyRegen();
   const effectiveStats = this.getEffectiveStats();
   return {
     id: this._id,
@@ -181,6 +239,16 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     equipment: this.equipment || { weapon: null, armor: null, helmet: null, ring: null },
     hp: this.hp,
     maxHp: this.maxHp,
+    injury: V.injuryView(this.injury),
+    regen: {
+      fullMinutes: V.regenFullMinutes(this.level),
+      hpAt: this.hpAt,
+      serverNow: Date.now(),
+      quickHealLevel: V.QUICK_HEAL_LEVEL,
+      // Адміністратор лікується миттєво й безкоштовно; решта — з 3 рівня за золото.
+      healPrice: this.role === 'admin' ? 0 : V.healPrice(this.level, this.hp, this.maxHp),
+      fullHealPrice: this.level >= V.QUICK_HEAL_LEVEL ? V.fullHealPrice(this.level) : null,
+    },
     techniques: this.techniques || [],
     techniqueSlots: slotsFor(this.level),
     createdAt: this.createdAt,

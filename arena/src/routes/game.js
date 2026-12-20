@@ -1,10 +1,11 @@
 const express = require('express');
 const Bot = require('../models/Bot');
 const Battle = require('../models/Battle');
-const PvpBattle = require('../models/PvpBattle');
 const StudyReward = require('../models/StudyReward');
 const { requireAuth } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
+const { busyReason } = require('../services/busy');
+const V = require('../services/vitals');
 const { ZONES, BLOCK_PAIRS, weaponTypesView, ZONE_LABELS } = require('../services/combatEngine');
 const { setsView } = require('../services/sets');
 const { cunningOf, chooseSmartTurn, chooseSmartTechnique, rememberMove } = require('../services/botAI');
@@ -110,22 +111,39 @@ router.post('/techniques', async (req, res) => {
   }
 });
 
-// Відновлення здоров'я поза боєм
+// Швидке відновлення здоров'я поза боєм. Адміністратор — миттєво й безкоштовно (знімає й травму);
+// гравці — з 3 рівня за золото (ціна росте з рівнем); до 3 рівня HP відновлюється лише само.
 router.post('/heal', async (req, res) => {
   try {
-    const [activePve, activePvp] = await Promise.all([
-      Battle.findOne({ playerId: req.user._id, status: 'active' }),
-      PvpBattle.findOne({
-        status: 'active',
-        $or: [{ challengerId: req.user._id }, { opponentId: req.user._id }],
-      }),
-    ]);
-    if (activePve || activePvp) {
-      return res.status(400).json({ error: 'Не можна лікуватися під час активного бою' });
+    const user = req.user;
+    const busy = await busyReason(user._id);
+    if (busy) {
+      return res.status(400).json({ error: `Не можна лікуватися зараз: ${busy.toLowerCase()}` });
     }
-    req.user.recalcVitals(true);
-    await req.user.save();
-    return res.json({ user: req.user.toSafeJSON() });
+    user.recalcVitals(false);
+    const isAdmin = user.role === 'admin';
+    if (user.hp >= user.maxHp && !(isAdmin && user.injury)) {
+      return res.status(400).json({ error: 'Здоров\'я і так повне' });
+    }
+    let price = 0;
+    if (!isAdmin) {
+      price = V.healPrice(user.level, user.hp, user.maxHp);
+      if (price == null) {
+        return res.status(400).json({
+          error: `Швидке лікування відкривається з ${V.QUICK_HEAL_LEVEL} рівня. Поки що HP відновлюється само: від нуля до повного — ${V.regenFullMinutes(user.level)} хв.`,
+        });
+      }
+      if (user.gold < price) {
+        return res.status(400).json({ error: `Лікування коштує ${price} золота, а у вас ${user.gold}` });
+      }
+      user.gold -= price;
+    } else {
+      user.injury = null;
+    }
+    user.setHp(user.maxHp);
+    await user.save();
+    if (price) logEvent(req, user, 'heal', { gold: -price, details: `${user.maxHp} HP` });
+    return res.json({ user: user.toSafeJSON(), price });
   } catch (err) {
     return res.status(500).json({ error: 'Помилка відновлення здоров\'я' });
   }
@@ -157,18 +175,10 @@ router.get('/battles/state', async (req, res) => {
 router.post('/battles/start', async (req, res) => {
   try {
     const { botId } = req.body;
-    const [existingPve, existingPvp] = await Promise.all([
-      Battle.findOne({ playerId: req.user._id, status: 'active' }),
-      PvpBattle.findOne({
-        status: { $in: ['waiting', 'active'] },
-        $or: [{ challengerId: req.user._id }, { opponentId: req.user._id }],
-      }),
-    ]);
-    if (existingPve) {
-      return res.status(400).json({ error: 'У вас уже є активний бій', activeBattle: existingPve });
-    }
-    if (existingPvp) {
-      return res.status(400).json({ error: 'У вас є активний PvP-бій або відкрита заявка' });
+    const fists = Boolean(req.body.fists);
+    const busy = await busyReason(req.user._id);
+    if (busy) {
+      return res.status(400).json({ error: busy });
     }
 
     const bot = await Bot.findOne({ _id: botId, isActive: true });
@@ -177,9 +187,10 @@ router.post('/battles/start', async (req, res) => {
     }
 
     if (req.user.hp <= 0) {
-      return res.status(400).json({ error: 'Здоров\'я на нулі. Спочатку відновіть HP.' });
+      return res.status(400).json({ error: 'Здоров\'я на нулі. Зачекайте, поки HP відновиться.' });
     }
 
+    const vitals = req.user.combatVitals({ fists });
     const battle = await Battle.create({
       playerId: req.user._id,
       botId: bot._id,
@@ -188,8 +199,9 @@ router.post('/battles/start', async (req, res) => {
       botLevel: bot.level,
       status: 'active',
       round: 0,
-      playerHp: req.user.hp,
-      playerMaxHp: req.user.maxHp,
+      fists,
+      playerHp: vitals.hp,
+      playerMaxHp: vitals.maxHp,
       botHp: bot.maxHp,
       botMaxHp: bot.maxHp,
       playerTechniques: loadoutOf(req.user),
@@ -197,7 +209,7 @@ router.post('/battles/start', async (req, res) => {
         {
           round: 0,
           type: 'system',
-          text: `Бій розпочато! ${req.user.username} [Рів. ${req.user.level}] проти ${bot.name} [Рів. ${bot.level}].`,
+          text: `${fists ? 'Кулачний бій' : 'Бій'} розпочато! ${req.user.username} [Рів. ${req.user.level}] проти ${bot.name} [Рів. ${bot.level}].${fists ? ' Без зброї й речей.' : ''}`,
         },
       ],
     });
@@ -241,8 +253,9 @@ router.post('/battles/:id/turn', async (req, res) => {
     const botStats = bot
       ? bot.combatStats()
       : { strength: 5, agility: 5, intuition: 5, endurance: 5, weaponType: 'fists' };
+    if (battle.fists) botStats.weaponType = 'fists';
 
-    const playerEffective = req.user.getEffectiveStats();
+    const playerEffective = req.user.getCombatStats({ fists: battle.fists });
     const history = battle.playerMoves || [];
     const cunning = cunningOf(bot || { level: battle.botLevel });
     const botTurn = chooseSmartTurn(history, cunning);
@@ -299,7 +312,7 @@ router.post('/battles/:id/turn', async (req, res) => {
       });
     }
 
-    req.user.hp = battle.playerHp;
+    req.user.setHp(battle.playerHp);
 
     if (battle.botHp <= 0 && battle.playerHp <= 0) {
       battle.status = 'draw';
@@ -325,11 +338,11 @@ router.post('/battles/:id/turn', async (req, res) => {
       });
     } else if (battle.playerHp <= 0) {
       battle.status = 'lost';
-      req.user.losses += 1;
+      req.user.applyDefeat({ hp: 0 });
       battle.log.push({
         round: battle.round,
         type: 'system',
-        text: `Поразка! ${battle.botName} переміг у цьому бою.`,
+        text: `Поразка! ${battle.botName} переміг у цьому бою. Легка травма на ${V.INJURY_MINUTES} хв.`,
       });
     }
 
@@ -362,9 +375,9 @@ router.post('/battles/:id/flee', async (req, res) => {
     battle.log.push({
       round: battle.round,
       type: 'system',
-      text: `${req.user.username} залишив арену. Зараховано поразку.`,
+      text: `${req.user.username} залишив арену. Зараховано поразку, легка травма на ${V.INJURY_MINUTES} хв.`,
     });
-    req.user.losses += 1;
+    req.user.applyDefeat({ hp: battle.playerHp });
     await req.user.save();
     await battle.save();
     logEvent(req, req.user, 'pve', { result: 'fled', details: `${battle.botName} (рів. ${battle.botLevel})` });

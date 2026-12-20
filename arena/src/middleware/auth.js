@@ -25,6 +25,8 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ error: 'Користувача не знайдено' });
     }
     await user.populateGear();
+    // HP, що відновилися з останнього запиту (зберігаються з першим save маршруту).
+    user.applyRegen();
     req.user = user;
     touchUser(req, user);
     return next();

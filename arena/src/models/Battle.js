@@ -53,6 +53,8 @@ const battleSchema = new mongoose.Schema(
       default: [],
     },
     botEffects: { type: [effectSchema], default: [] },
+    // Кулачний бій: без речей і зброї з обох боків.
+    fists: { type: Boolean, default: false },
     // Гравець здався (status — lost).
     fled: { type: Boolean, default: false },
     reward: {

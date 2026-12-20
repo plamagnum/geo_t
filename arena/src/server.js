@@ -9,6 +9,7 @@ const authRoutes = require('./routes/auth');
 const gameRoutes = require('./routes/game');
 const shopRoutes = require('./routes/shop');
 const pvpRoutes = require('./routes/pvp');
+const groupRoutes = require('./routes/group');
 const adminRoutes = require('./routes/admin');
 const studyRoutes = require('./routes/study');
 
@@ -32,6 +33,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/game', gameRoutes);
 app.use('/api/shop', shopRoutes);
 app.use('/api/pvp', pvpRoutes);
+app.use('/api/group', groupRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/study', studyRoutes);
 

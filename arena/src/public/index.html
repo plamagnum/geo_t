@@ -55,6 +55,7 @@
         <nav class="nav-tabs">
           <button id="nav-arena" class="nav-btn active" type="button">Арена (Боти)</button>
           <button id="nav-pvp" class="nav-btn" type="button">PvP Арена</button>
+          <button id="nav-group" class="nav-btn" type="button">Групові бої</button>
           <button id="nav-shop" class="nav-btn" type="button">Магазин і Спорядження</button>
           <button id="nav-study" class="nav-btn hidden" type="button">📚 Навчання</button>
           <button id="nav-admin" class="nav-btn hidden" type="button">Адмін-панель</button>
@@ -85,6 +86,7 @@
             <div class="progress-track">
               <div id="char-hp-bar" class="progress-fill hp-fill" style="width: 100%"></div>
             </div>
+            <div id="char-vitals" class="vitals-line"></div>
           </div>
 
           <div class="bar-group">
@@ -103,7 +105,7 @@
             <div>Поразки: <strong id="char-losses">0</strong></div>
           </div>
 
-          <button id="btn-heal" class="btn btn-success full-width" type="button">Відновити HP (100%)</button>
+          <button id="btn-heal" class="btn btn-success full-width" type="button">Відновити HP</button>
 
           <div class="stats-block">
             <div class="stats-header">
@@ -133,8 +135,11 @@
         <section class="panel battle-panel">
           <div id="bot-lobby">
             <div class="panel-header">
-              <h2>Доступні боти для бою</h2>
-              <span class="muted">Оберіть супротивника на арені</span>
+              <div>
+                <h2>Доступні боти для бою</h2>
+                <span class="muted">Оберіть супротивника на арені</span>
+              </div>
+              <label class="fists-toggle" title="Без зброї, броні й комплектів — лише ваші характеристики"><input id="pve-fists" type="checkbox" /> 🥊 Кулачний бій</label>
             </div>
             <div id="bots-grid" class="bots-grid"></div>
 
@@ -243,7 +248,10 @@
               <h2>PvP Арена — Дуелі між гравцями</h2>
               <span class="muted">Створіть заявку або прийміть виклик іншого гравця (автооновлення кожні 2.5 сек)</span>
             </div>
-            <button id="btn-pvp-create" class="btn btn-primary" type="button">+ Кинути виклик</button>
+            <div class="header-actions">
+              <label class="fists-toggle" title="Без зброї, броні й комплектів — лише характеристики"><input id="pvp-fists" type="checkbox" /> 🥊 Кулачний</label>
+              <button id="btn-pvp-create" class="btn btn-primary" type="button">+ Кинути виклик</button>
+            </div>
           </div>
 
           <div id="pvp-waiting-box" class="finish-banner hidden">
@@ -337,6 +345,101 @@
           <div class="combat-log-wrapper">
             <h3>Лог PvP бою</h3>
             <div id="pvp-log" class="combat-log"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Вкладка: Групові бої -->
+      <section id="view-group" class="hidden">
+        <div id="group-lobby" class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Групові бої</h2>
+              <span class="muted">2×2, 3×3 або всі проти всіх. Переможені отримують травму на 10 хв (у «всі проти всіх» — важку). Розрив у рівнях — менше 4.</span>
+            </div>
+          </div>
+
+          <div class="group-create">
+            <label>Режим
+              <select id="group-mode">
+                <option value="team2">2×2 (дві команди)</option>
+                <option value="team3">3×3 (дві команди)</option>
+                <option value="ffa">Всі проти всіх</option>
+              </select>
+            </label>
+            <label id="group-size-wrap" class="hidden">Бійців
+              <select id="group-size">
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6" selected>6</option>
+              </select>
+            </label>
+            <label class="fists-toggle"><input id="group-fists" type="checkbox" /> 🥊 Кулачний</label>
+            <button id="btn-group-create" class="btn btn-primary" type="button">+ Зібрати бій</button>
+          </div>
+
+          <div id="group-waiting" class="finish-banner hidden"></div>
+
+          <div class="panel-header" style="margin-top: 14px;">
+            <h3>Набір у бої</h3>
+            <button id="btn-group-refresh" class="btn btn-ghost btn-sm" type="button">Оновити</button>
+          </div>
+          <div id="group-open-list" class="bots-grid"></div>
+
+          <div class="history-section">
+            <h3>Ваші групові бої</h3>
+            <div id="group-history" class="history-list"></div>
+          </div>
+        </div>
+
+        <div id="group-arena" class="panel hidden">
+          <div class="panel-header">
+            <h2><span id="group-title">Груповий бій</span> — Раунд <span id="group-round">1</span> <span id="group-timer" class="badge"></span></h2>
+            <button id="btn-group-flee" class="btn btn-danger btn-sm" type="button">Здатися</button>
+          </div>
+
+          <div id="group-teams" class="group-teams"></div>
+          <div id="group-status" class="pvp-status-banner"></div>
+
+          <div class="tactics-grid">
+            <div id="group-my-tactics" class="tactics-box"></div>
+          </div>
+          <div id="group-techniques" class="tech-bar"></div>
+
+          <div id="group-controls" class="combat-controls">
+            <div class="zone-column">
+              <h3>Удар (1 зона)</h3>
+              <div class="zone-options">
+                <label class="zone-btn"><input type="radio" name="groupAttackZone" value="head" checked /> Голова</label>
+                <label class="zone-btn"><input type="radio" name="groupAttackZone" value="chest" /> Груди</label>
+                <label class="zone-btn"><input type="radio" name="groupAttackZone" value="belly" /> Пояс</label>
+                <label class="zone-btn"><input type="radio" name="groupAttackZone" value="legs" /> Ноги</label>
+              </div>
+            </div>
+            <div class="zone-column">
+              <h3>Блок (2 суміжні зони)</h3>
+              <div class="zone-options">
+                <label class="zone-btn"><input type="radio" name="groupBlockPair" value="head-chest" checked /> Голова + Груди</label>
+                <label class="zone-btn"><input type="radio" name="groupBlockPair" value="chest-belly" /> Груди + Пояс</label>
+                <label class="zone-btn"><input type="radio" name="groupBlockPair" value="belly-legs" /> Пояс + Ноги</label>
+                <label class="zone-btn"><input type="radio" name="groupBlockPair" value="legs-head" /> Ноги + Голова</label>
+              </div>
+            </div>
+          </div>
+
+          <div id="group-action-row" class="battle-action-row">
+            <button id="btn-group-turn" class="btn btn-primary full-width" type="button">Підтвердити хід</button>
+          </div>
+
+          <div id="group-finish" class="finish-banner hidden">
+            <div id="group-finish-text"></div>
+            <button id="btn-group-back" class="btn btn-primary" type="button">До групових боїв</button>
+          </div>
+
+          <div class="combat-log-wrapper">
+            <h3>Лог бою</h3>
+            <div id="group-log" class="combat-log"></div>
           </div>
         </div>
       </section>
@@ -632,7 +735,8 @@
                 <option value="login,sso,register">Входи</option>
                 <option value="pve">Бої з ботами</option>
                 <option value="pvp">PvP</option>
-                <option value="buy,sell">Покупки й продажі</option>
+                <option value="group">Групові бої</option>
+                <option value="buy,sell,heal">Покупки, продажі, лікування</option>
                 <option value="study,quiz">Нагороди за навчання</option>
                 <option value="admin">Зміни адміністратором</option>
               </select>

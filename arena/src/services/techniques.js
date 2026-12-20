@@ -223,20 +223,22 @@ function strikeMods(attacker, defender) {
   };
 }
 
-// Один раунд обміну ударами з прийомами.
-// side: { name, stats, hp, maxHp, attackZone, blockZones, technique, tactics, effects }
-// Повертає нові hp/tactics/effects обох сторін і записи для логу ({ type, text }).
-function resolveRound(sideA, sideB) {
-  const sides = [sideA, sideB].map((s) => ({
+// Раунд для будь-якої кількості бійців (групові бої; 1×1 — окремий випадок).
+// fighter: { id, name, stats, hp, maxHp, targetId, attackZone, blockZones, technique, tactics, effects }
+// targetId — id суперника, якого б'є боєць (null — не б'є).
+// Повертає { log, strikes: [{ from, to, ...strike }], fighters: [{ id, hp, tactics, effects, used }] }.
+function resolveMelee(list) {
+  const fighters = list.map((s) => ({
     ...s,
     tactics: normTactics(s.tactics),
     effects: (s.effects || []).map((e) => ({ key: e.key, rounds: e.rounds })).filter((e) => e.rounds > 0),
     used: null,
   }));
+  const byId = new Map(fighters.map((f) => [String(f.id), f]));
   const log = [];
 
   // 1. Прийоми: списати очки, лікування, ефекти.
-  sides.forEach((s) => {
+  fighters.forEach((s) => {
     const key = s.technique;
     if (!key || !canAfford(s.tactics, key)) return;
     const t = TECHNIQUES[key];
@@ -257,34 +259,44 @@ function resolveRound(sideA, sideB) {
     log.push({ type: 'technique', text });
   });
 
-  const [a, b] = sides;
-  const modsA = modsOf(a.effects, a.used);
-  const modsB = modsOf(b.effects, b.used);
+  fighters.forEach((f) => {
+    f.mods = modsOf(f.effects, f.used);
+  });
 
   // 2. Удари.
-  const strikes = [
-    resolveStrike(a.name, a.stats, b.name, b.stats, a.attackZone, b.blockZones, strikeMods(modsA, modsB)),
-    resolveStrike(b.name, b.stats, a.name, a.stats, b.attackZone, a.blockZones, strikeMods(modsB, modsA)),
-  ];
-  log.push({ type: strikes[0].type, text: strikes[0].text }, { type: strikes[1].type, text: strikes[1].text });
+  const strikes = [];
+  fighters.forEach((a) => {
+    const b = a.targetId != null ? byId.get(String(a.targetId)) : null;
+    if (!b || b === a || !a.attackZone) return;
+    const st = resolveStrike(a.name, a.stats, b.name, b.stats, a.attackZone, b.blockZones, strikeMods(a.mods, b.mods));
+    strikes.push({ ...st, from: a, to: b });
+    log.push({ type: st.type, text: st.text });
+  });
 
-  const damage = [strikes[0].damage, strikes[1].damage]; // шкода, яку завдає сторона i
-  const pairs = [[a, b, modsA, modsB, 0], [b, a, modsB, modsA, 1]];
+  // Шкода по парах: від кого → кому.
+  const pairKey = (a, b) => `${a.id}→${b.id}`;
+  const dealt = new Map();
+  const addDealt = (a, b, dmg) => dealt.set(pairKey(a, b), (dealt.get(pairKey(a, b)) || 0) + dmg);
+  strikes.forEach((st) => addDealt(st.from, st.to, st.damage));
 
-  // 3. Контрудар: якщо суперник не влучив.
-  pairs.forEach(([me, enemy, myMods, enemyMods, i]) => {
-    if (!myMods.riposte || strikes[1 - i].damage > 0) return;
-    const { min, max } = damageRange(me.stats);
-    const raw = randomInt(min, max) * myMods.riposte * myMods.damageMult * enemyMods.incomingMult;
-    const armor = ((enemy.stats.armor || 0) + enemyMods.armorBonus) * (1 - (weaponOf(me.stats).armorPierce || 0));
-    const dmg = Math.max(1, Math.round(raw - armor * 0.45));
-    damage[i] += dmg;
-    log.push({ type: 'hit', text: `${me.name} провів контрудар по ${enemy.name} на -${dmg} HP!` });
+  // 3. Контрудар: по кожному, хто бив цього бійця й не завдав шкоди.
+  fighters.forEach((me) => {
+    if (!me.mods.riposte) return;
+    strikes
+      .filter((st) => st.to === me && st.damage <= 0)
+      .forEach(({ from: enemy }) => {
+        const { min, max } = damageRange(me.stats);
+        const raw = randomInt(min, max) * me.mods.riposte * me.mods.damageMult * enemy.mods.incomingMult;
+        const armor = ((enemy.stats.armor || 0) + enemy.mods.armorBonus) * (1 - (weaponOf(me.stats).armorPierce || 0));
+        const dmg = Math.max(1, Math.round(raw - armor * 0.45));
+        addDealt(me, enemy, dmg);
+        log.push({ type: 'hit', text: `${me.name} провів контрудар по ${enemy.name} на -${dmg} HP!` });
+      });
   });
 
   // 4. Очки тактик за результат ударів.
-  pairs.forEach(([me, enemy, , , i]) => {
-    const st = strikes[i];
+  strikes.forEach((st) => {
+    const { from: me, to: enemy } = st;
     if (st.type === 'hit') addTactic(me.tactics, 'hit', 1);
     if (st.type === 'crit') {
       addTactic(me.tactics, 'hit', 1);
@@ -292,21 +304,50 @@ function resolveRound(sideA, sideB) {
     }
     if (st.type === 'block') addTactic(enemy.tactics, 'block', 1);
     if (st.type === 'dodge') addTactic(enemy.tactics, 'dodge', 1);
-    if (damage[i] > 0) addTactic(enemy.tactics, 'wound', st.type === 'crit' ? 2 : 1);
+  });
+  // Рана — кожному, кому завдали шкоди (крит — подвійна).
+  fighters.forEach((me) => {
+    fighters.forEach((enemy) => {
+      if ((dealt.get(pairKey(me, enemy)) || 0) <= 0) return;
+      const crit = strikes.some((st) => st.from === me && st.to === enemy && st.type === 'crit');
+      addTactic(enemy.tactics, 'wound', crit ? 2 : 1);
+    });
   });
 
-  a.hp = clamp(a.hp - damage[1], 0, a.maxHp);
-  b.hp = clamp(b.hp - damage[0], 0, b.maxHp);
+  // 5. HP.
+  fighters.forEach((f) => {
+    const taken = fighters.reduce((sum, enemy) => sum + (dealt.get(pairKey(enemy, f)) || 0), 0);
+    f.hp = clamp(f.hp - taken, 0, f.maxHp);
+  });
 
-  // 5. Ефекти тривають на раунд менше.
-  sides.forEach((s) => {
+  // 6. Ефекти тривають на раунд менше.
+  fighters.forEach((s) => {
     s.effects = s.effects.map((e) => ({ key: e.key, rounds: e.rounds - 1 })).filter((e) => e.rounds > 0);
   });
 
   return {
     log,
-    strikes,
-    sides: sides.map((s) => ({ hp: s.hp, tactics: s.tactics, effects: s.effects, used: s.used })),
+    strikes: strikes.map(({ from, to, ...st }) => ({ ...st, from: from.id, to: to.id })),
+    fighters: fighters.map((s) => ({ id: s.id, hp: s.hp, tactics: s.tactics, effects: s.effects, used: s.used })),
+  };
+}
+
+// Один раунд обміну ударами з прийомами (1×1).
+// side: { name, stats, hp, maxHp, attackZone, blockZones, technique, tactics, effects }
+// Повертає нові hp/tactics/effects обох сторін і записи для логу ({ type, text }).
+function resolveRound(sideA, sideB) {
+  const result = resolveMelee([
+    { ...sideA, id: 0, targetId: 1 },
+    { ...sideB, id: 1, targetId: 0 },
+  ]);
+  return {
+    log: result.log,
+    strikes: [0, 1].map((i) => {
+      const st = result.strikes.find((s) => s.from === i);
+      const { from, to, ...rest } = st;
+      return rest;
+    }),
+    sides: result.fighters.map(({ hp, tactics, effects, used }) => ({ hp, tactics, effects, used })),
   };
 }
 
@@ -346,6 +387,7 @@ module.exports = {
   canAfford,
   techniqueError,
   resolveRound,
+  resolveMelee,
   chooseBotTechnique,
   effectsView,
 };
