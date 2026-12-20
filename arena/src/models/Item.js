@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { WEAPON_TYPES } = require('../services/combatEngine');
 
 const bonusSchema = new mongoose.Schema(
   {
@@ -21,6 +22,13 @@ const itemSchema = new mongoose.Schema(
       type: String,
       enum: ['weapon', 'armor', 'helmet', 'ring'],
       required: true,
+    },
+    // Лише для зброї: тип визначає, з яких характеристик рахується удар (services/combatEngine.js).
+    // Зброя без типу б'є як булава.
+    weaponType: {
+      type: String,
+      enum: [...Object.keys(WEAPON_TYPES).filter((k) => k !== 'fists'), null],
+      default: null,
     },
     price: { type: Number, required: true, min: 1 },
     minLevel: { type: Number, default: 1, min: 1 },

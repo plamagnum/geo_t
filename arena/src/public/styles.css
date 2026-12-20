@@ -865,3 +865,12 @@ code {
 .field-wide { grid-column: span 2; }
 .field-preview strong { font-size: 13px; }
 @media (max-width: 640px) { .field-wide { grid-column: auto; } }
+
+/* ===== Типи зброї ===== */
+.weapon-line { font-size: 12px; margin: 4px 0; line-height: 1.4; }
+.weapon-line strong { color: var(--gold); }
+.weapon-summary { margin-top: 8px; }
+.weapon-summary .weapon-line { font-size: 13px; }
+.dmg-up { color: var(--emerald); }
+.dmg-down { color: var(--crimson); }
+.field small .weapon-line { margin: 0; }

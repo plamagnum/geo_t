@@ -5,7 +5,7 @@ const PvpBattle = require('../models/PvpBattle');
 const StudyReward = require('../models/StudyReward');
 const { requireAuth } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
-const { ZONES, BLOCK_PAIRS, chooseBotTurn } = require('../services/combatEngine');
+const { ZONES, BLOCK_PAIRS, chooseBotTurn, weaponTypesView } = require('../services/combatEngine');
 const {
   TECHNIQUES,
   TACTIC_LABELS,
@@ -31,6 +31,11 @@ router.get('/bots', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: 'Не вдалося завантажити ботів' });
   }
+});
+
+// Типи зброї: формула сили удару й особливість (для магазину, персонажа й адмінки)
+router.get('/weapon-types', (req, res) => {
+  res.json({ types: weaponTypesView() });
 });
 
 // Розподіл вільних очок характеристик гравцем
@@ -228,8 +233,8 @@ router.post('/battles/:id/turn', async (req, res) => {
 
     const bot = await Bot.findById(battle.botId);
     const botStats = bot
-      ? bot.stats
-      : { strength: 5, agility: 5, intuition: 5, endurance: 5 };
+      ? bot.combatStats()
+      : { strength: 5, agility: 5, intuition: 5, endurance: 5, weaponType: 'fists' };
 
     const playerEffective = req.user.getEffectiveStats();
     const botTurn = chooseBotTurn();

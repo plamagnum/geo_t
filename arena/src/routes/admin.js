@@ -8,6 +8,7 @@ const PvpBattle = require('../models/PvpBattle');
 const ArenaEvent = require('../models/ArenaEvent');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
+const { WEAPON_TYPES } = require('../services/combatEngine');
 const stats = require('./stats');
 
 const router = express.Router();
@@ -198,6 +199,10 @@ router.get('/bots', async (req, res) => {
   }
 });
 
+const isWeaponType = (t) => typeof t === 'string' && Object.hasOwn(WEAPON_TYPES, t);
+const botWeapon = (t) => (isWeaponType(t) ? t : 'fists');
+const itemWeapon = (t) => (isWeaponType(t) && t !== 'fists' ? t : 'mace');
+
 router.post('/bots', async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
@@ -212,6 +217,7 @@ router.post('/bots', async (req, res) => {
       rewardXp: Math.max(1, Number(req.body.rewardXp) || 35),
       rewardGold: Math.max(0, Number(req.body.rewardGold) || 20),
       isActive: req.body.isActive !== false,
+      weaponType: botWeapon(req.body.weaponType),
       stats: {
         strength: Math.max(1, Number(stats.strength) || 5),
         agility: Math.max(1, Number(stats.agility) || 5),
@@ -237,6 +243,7 @@ router.put('/bots/:id', async (req, res) => {
     if (req.body.rewardXp !== undefined) bot.rewardXp = Math.max(1, Number(req.body.rewardXp));
     if (req.body.rewardGold !== undefined) bot.rewardGold = Math.max(0, Number(req.body.rewardGold));
     if (req.body.isActive !== undefined) bot.isActive = Boolean(req.body.isActive);
+    if (req.body.weaponType !== undefined) bot.weaponType = botWeapon(req.body.weaponType);
     if (req.body.stats) {
       const s = req.body.stats;
       if (s.strength !== undefined) bot.stats.strength = Math.max(1, Number(s.strength));
@@ -286,6 +293,7 @@ router.post('/items', async (req, res) => {
       name,
       description: String(req.body.description || '').trim(),
       slot,
+      weaponType: slot === 'weapon' ? itemWeapon(req.body.weaponType) : null,
       price: Math.max(1, Number(req.body.price) || 50),
       minLevel: Math.max(1, Number(req.body.minLevel) || 1),
       bonuses: {

@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const DEFAULT_BOTS = [
   {
     name: 'Тіньовий Новобранець',
+    weaponType: 'fists',
     title: 'Тренувальний бот (Легкий)',
     level: 1,
     rewardXp: 40,
@@ -15,6 +16,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Вартовий Арени',
+    weaponType: 'sword',
     title: 'Досвідчений мечник (Середній)',
     level: 3,
     rewardXp: 90,
@@ -23,6 +25,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Залізний Берсерк',
+    weaponType: 'axe',
     title: 'Чемпіон підземелля (Складний)',
     level: 5,
     rewardXp: 180,
@@ -31,6 +34,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Сахарський Кочівник',
+    weaponType: 'knife',
     title: 'Спритний розбійник пустелі (Легкий)',
     level: 2,
     rewardXp: 60,
@@ -39,6 +43,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Карпатський Мольфар',
+    weaponType: 'mace',
     title: 'Знахар із гір, б\'є влучно (Середній)',
     level: 4,
     rewardXp: 130,
@@ -47,6 +52,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Страж Евересту',
+    weaponType: 'mace',
     title: 'Повільний, але міцний велетень (Складний)',
     level: 6,
     rewardXp: 230,
@@ -55,6 +61,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Амазонський Мисливець',
+    weaponType: 'knife',
     title: 'Ухиляється від більшості ударів (Складний)',
     level: 7,
     rewardXp: 290,
@@ -63,6 +70,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Ісландський Вікінг',
+    weaponType: 'axe',
     title: 'Шукач вулканів і критичних ударів (Дуже складний)',
     level: 8,
     rewardXp: 350,
@@ -71,6 +79,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Кракен Маріанської западини',
+    weaponType: 'fists',
     title: 'Бос із найглибшого місця Землі (Бос)',
     level: 10,
     rewardXp: 520,
@@ -82,6 +91,7 @@ const DEFAULT_BOTS = [
 const DEFAULT_ITEMS = [
   {
     name: 'Іржавий кинджал',
+    weaponType: 'knife',
     description: 'Проста стартова зброя для перших боїв на арені.',
     slot: 'weapon',
     price: 35,
@@ -90,6 +100,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Сталевий меч гладіатора',
+    weaponType: 'sword',
     description: 'Добре збалансований клинок із високою пробивною силою.',
     slot: 'weapon',
     price: 120,
@@ -98,6 +109,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Сокира руйнівника',
+    weaponType: 'axe',
     description: 'Важка дворучна сокира для нищівних критичних ударів.',
     slot: 'weapon',
     price: 260,
@@ -146,6 +158,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Дерев\'яна палиця',
+    weaponType: 'mace',
     description: 'Найпростіша зброя: краще, ніж голі кулаки.',
     slot: 'weapon',
     price: 20,
@@ -154,6 +167,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Мисливський ніж',
+    weaponType: 'knife',
     description: 'Легкий ніж для швидких ударів.',
     slot: 'weapon',
     price: 70,
@@ -162,6 +176,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Козацька шабля',
+    weaponType: 'sword',
     description: 'Вигнутий клинок для спритних і сильних.',
     slot: 'weapon',
     price: 160,
@@ -170,6 +185,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Бойовий молот',
+    weaponType: 'mace',
     description: 'Важкий молот: повільно, зате боляче.',
     slot: 'weapon',
     price: 300,
@@ -178,6 +194,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Гуцульська бартка',
+    weaponType: 'axe',
     description: 'Топірець карпатських горян.',
     slot: 'weapon',
     price: 380,
@@ -186,6 +203,7 @@ const DEFAULT_ITEMS = [
   },
   {
     name: 'Меч полярної ночі',
+    weaponType: 'sword',
     description: 'Клинок із північної криці, холодний як Арктика.',
     slot: 'weapon',
     price: 600,
@@ -329,6 +347,17 @@ async function seedInitialData() {
 
   await seedOnce('bot', Bot, DEFAULT_BOTS, 'бота');
   await seedOnce('item', Item, DEFAULT_ITEMS, 'предмет');
+  await fillWeaponTypes(Bot, DEFAULT_BOTS);
+  await fillWeaponTypes(Item, DEFAULT_ITEMS);
+}
+
+// Стандартним ботам і зброї, створеним до появи типів зброї, — їхній тип.
+// Лише де тип ще не записано: вибір адміністратора не перезаписується.
+async function fillWeaponTypes(Model, list) {
+  for (const data of list) {
+    if (!data.weaponType) continue;
+    await Model.updateOne({ name: data.name, weaponType: { $exists: false } }, { $set: { weaponType: data.weaponType } });
+  }
 }
 
 // Стандартні боти й предмети створюються один раз: позначка в колекції seeds.

@@ -32,6 +32,7 @@ const snapshotStatsSchema = new mongoose.Schema(
     damageMin: { type: Number, default: 0 },
     damageMax: { type: Number, default: 0 },
     armor: { type: Number, default: 0 },
+    weaponType: { type: String, default: 'fists' },
   },
   { _id: false }
 );

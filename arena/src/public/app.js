@@ -26,6 +26,7 @@ const state = {
   battleTechnique: null,
   pvpTechnique: null,
   pvpTechRound: null,
+  weaponTypes: {},
 };
 
 const TACTIC_KEYS = ['hit', 'crit', 'block', 'dodge', 'wound'];
@@ -77,6 +78,63 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+// ==================== WEAPON TYPES ====================
+
+function weaponType(key) {
+  return state.weaponTypes[key] || null;
+}
+
+// Тип зброї предмета: без типу — булава (як на сервері).
+function itemWeaponKey(item) {
+  return item?.slot === 'weapon' ? item.weaponType || 'mace' : null;
+}
+
+function weaponHtml(key, withFormula = true) {
+  const w = weaponType(key);
+  if (!w) return '';
+  return `<div class="weapon-line"><strong>${escapeHtml(w.name)}</strong>${
+    withFormula ? ` <span class="muted">· удар: ${escapeHtml(w.formula)}</span>` : ''
+  }<div class="muted">${escapeHtml(w.trait)}</div></div>`;
+}
+
+function powerOf(stats, key) {
+  const w = weaponType(key);
+  if (!w) return stats.strength || 0;
+  return Object.entries(w.power).reduce((sum, [k, c]) => sum + (stats[k] || 0) * c, 0);
+}
+
+// Та сама формула, що й combatEngine.damageRange.
+function damageOf(stats, key) {
+  const p = powerOf(stats, key);
+  const min = Math.max(3, Math.round(p * 1.5) + (stats.damageMin || 0));
+  const max = Math.max(min, Math.round(p * 2.4 + 4) + (stats.damageMax || 0));
+  return { min, max };
+}
+
+// Яка буде шкода, якщо одягнути цю зброю замість поточної.
+function damageWithWeapon(item) {
+  const u = state.user;
+  const eff = { ...(u.effectiveStats || u.stats) };
+  const cur = u.equipment?.weapon?.bonuses || {};
+  const next = item.bonuses || {};
+  ['strength', 'agility', 'intuition', 'endurance', 'damageMin', 'damageMax'].forEach((k) => {
+    eff[k] = (eff[k] || 0) - (cur[k] || 0) + (next[k] || 0);
+  });
+  return damageOf(eff, itemWeaponKey(item));
+}
+
+async function loadWeaponTypes() {
+  try {
+    const data = await api('/api/game/weapon-types');
+    state.weaponTypes = Object.fromEntries(data.types.map((t) => [t.key, t]));
+    updateBotPreview();
+    updateItemWeaponField();
+    renderCharacter();
+  } catch (err) {
+    showToast(err.message, true);
+  }
 }
 
 function formatBonuses(b = {}) {
@@ -229,12 +287,12 @@ function renderCharacter() {
     });
   });
 
-  const minDmg = Math.max(3, Math.round(eff.strength * 1.5) + (eff.damageMin || 0));
-  const maxDmg = Math.max(minDmg, Math.round(eff.strength * 2.4 + 4) + (eff.damageMax || 0));
+  const dmg = u.damage || damageOf(eff, eff.weaponType || 'fists');
   $('char-combat-summary').innerHTML = `
-    <span>Шкода: <strong>${minDmg}–${maxDmg}</strong></span>
+    <span>Шкода: <strong>${dmg.min}–${dmg.max}</strong></span>
     <span>Броня: <strong>${eff.armor || 0}</strong></span>
   `;
+  $('char-weapon-type').innerHTML = weaponHtml(eff.weaponType || 'fists');
 
   const eqList = $('char-equipped-list');
   eqList.innerHTML = '';
@@ -275,7 +333,8 @@ function renderBots() {
       <div>
         <h3>${escapeHtml(bot.name)}</h3>
         <div class="bot-meta">${escapeHtml(bot.title)} • Рівень ${bot.level}</div>
-        <div class="bot-meta">HP: ${bot.maxHp} | Сил: ${bot.stats.strength} | Спр: ${bot.stats.agility} | Інт: ${bot.stats.intuition}</div>
+        <div class="bot-meta">HP: ${bot.maxHp} | Сил: ${bot.stats.strength} | Спр: ${bot.stats.agility} | Інт: ${bot.stats.intuition} | Вит: ${bot.stats.endurance}</div>
+        <div class="bot-meta">Зброя: ${escapeHtml(weaponType(bot.weaponType || 'fists')?.name || '—')}</div>
         <div class="bot-meta">Нагорода: +${bot.rewardXp} XP, +${bot.rewardGold} золота</div>
       </div>
       <button class="btn btn-primary btn-sm" data-fight-bot="${bot._id}">В бій!</button>
@@ -584,6 +643,15 @@ $('shop-filters').querySelectorAll('[data-slot-filter]').forEach((btn) => {
   });
 });
 
+function weaponCompareHtml(item) {
+  const now = state.user.damage || damageOf(state.user.effectiveStats || state.user.stats, 'fists');
+  const next = damageWithWeapon(item);
+  const diff = (next.min + next.max) - (now.min + now.max);
+  const cls = diff > 0 ? 'dmg-up' : diff < 0 ? 'dmg-down' : 'muted';
+  return `${weaponHtml(itemWeaponKey(item))}
+    <div class="bot-meta">З нею ваша шкода: <strong class="${cls}">${next.min}–${next.max}</strong> (зараз ${now.min}–${now.max})</div>`;
+}
+
 function renderShopAndGear() {
   const u = state.user;
   if (!u) return;
@@ -602,6 +670,7 @@ function renderShopAndGear() {
         <div class="muted">${label}</div>
         <strong>${item ? escapeHtml(item.name) : 'Порожньо'}</strong>
         ${item ? `<div class="bonus-tag">${formatBonuses(item.bonuses)}</div>` : ''}
+        ${item && slot === 'weapon' ? weaponHtml(itemWeaponKey(item), false) : ''}
       </div>
       ${
         item
@@ -643,6 +712,7 @@ function renderShopAndGear() {
         <div>
           <strong>${escapeHtml(item.name)}</strong> <span class="muted">(${SLOT_LABELS[item.slot]})</span>
           <div class="bonus-tag">${formatBonuses(item.bonuses)}</div>
+          ${item.slot === 'weapon' ? weaponHtml(itemWeaponKey(item), false) : ''}
         </div>
         <div class="action-group">
           ${
@@ -703,6 +773,7 @@ function renderShopAndGear() {
         <h3>${escapeHtml(item.name)}</h3>
         <div class="bot-meta">${SLOT_LABELS[item.slot]} • Мін. рівень: ${item.minLevel}</div>
         <div class="bonus-tag" style="margin: 4px 0;">${formatBonuses(item.bonuses)}</div>
+        ${item.slot === 'weapon' ? weaponCompareHtml(item) : ''}
         <div class="bot-meta">${escapeHtml(item.description || '')}</div>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
@@ -1179,7 +1250,7 @@ function renderAdminBots() {
       <td>${escapeHtml(b.title)}</td>
       <td>Рів. ${b.level} / ${b.maxHp} HP</td>
       <td>+${b.rewardXp} XP, +${b.rewardGold} зол.</td>
-      <td>Сил: ${b.stats.strength} | Спр: ${b.stats.agility} | Інт: ${b.stats.intuition} | Вит: ${b.stats.endurance}</td>
+      <td>Сил: ${b.stats.strength} | Спр: ${b.stats.agility} | Інт: ${b.stats.intuition} | Вит: ${b.stats.endurance}<div class="muted">${escapeHtml(weaponType(b.weaponType || 'fists')?.name || '')}</div></td>
       <td>
         <div class="action-group">
           <button class="btn btn-ghost btn-xs" data-buff-bot="${b._id}">+2 Стати</button>
@@ -1236,12 +1307,20 @@ function updateBotPreview() {
   const fd = new FormData($('create-bot-form'));
   const n = (k, min = 1) => Math.max(min, Number(fd.get(k)) || min);
   const level = n('level');
-  const str = n('strength');
-  const hp = 60 + n('endurance') * 10 + (level - 1) * 15;
-  const min = Math.max(3, Math.round(str * 1.5));
-  const max = Math.max(min, Math.round(str * 2.4 + 4));
+  const stats = { strength: n('strength'), agility: n('agility'), intuition: n('intuition'), endurance: n('endurance') };
+  const hp = 60 + stats.endurance * 10 + (level - 1) * 15;
+  const { min, max } = damageOf(stats, fd.get('weaponType'));
   $('bot-form-preview').textContent = `${hp} HP • шкода ${min}–${max}`;
+  $('bot-weapon-hint').innerHTML = weaponHtml(fd.get('weaponType'));
 }
+
+function updateItemWeaponField() {
+  const form = $('create-item-form');
+  const isWeapon = form.elements.slot.value === 'weapon';
+  $('item-weapon-field').classList.toggle('hidden', !isWeapon);
+  $('item-weapon-hint').innerHTML = isWeapon ? weaponHtml(form.elements.weaponType.value) : '';
+}
+$('create-item-form').addEventListener('change', updateItemWeaponField);
 $('create-bot-form').addEventListener('input', updateBotPreview);
 updateBotPreview();
 
@@ -1257,6 +1336,7 @@ $('create-bot-form').addEventListener('submit', async (e) => {
         level: Number(fd.get('level')),
         rewardXp: Number(fd.get('rewardXp')),
         rewardGold: Number(fd.get('rewardGold')),
+        weaponType: fd.get('weaponType'),
         stats: {
           strength: Number(fd.get('strength')),
           agility: Number(fd.get('agility')),
@@ -1283,7 +1363,7 @@ function renderAdminItems() {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td><strong>${escapeHtml(it.name)}</strong></td>
-      <td>${SLOT_LABELS[it.slot] || it.slot}</td>
+      <td>${SLOT_LABELS[it.slot] || it.slot}${it.slot === 'weapon' ? `<div class="muted">${escapeHtml(weaponType(itemWeaponKey(it))?.name || '')}</div>` : ''}</td>
       <td>${it.price} зол. / Рів. ${it.minLevel}</td>
       <td class="bonus-tag">${formatBonuses(it.bonuses)}</td>
       <td><button class="btn btn-danger btn-xs" data-del-item="${it._id}">Видал.</button></td>
@@ -1314,6 +1394,7 @@ $('create-item-form').addEventListener('submit', async (e) => {
       body: JSON.stringify({
         name: fd.get('name'),
         slot: fd.get('slot'),
+        weaponType: fd.get('slot') === 'weapon' ? fd.get('weaponType') : null,
         price: Number(fd.get('price')),
         minLevel: Number(fd.get('minLevel')),
         description: fd.get('description'),
@@ -1812,6 +1893,7 @@ async function loadGameState() {
     api('/api/game/bots'),
     api('/api/game/battles/state'),
     loadTechniques(),
+    loadWeaponTypes(),
   ]);
   state.bots = botsData.bots;
   state.activeBattle = battlesData.activeBattle;

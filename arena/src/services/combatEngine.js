@@ -28,11 +28,73 @@ function randomChoice(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-// Розкид шкоди від сили та зброї (без броні й криту).
+// Типи зброї. Ключ зберігається в базі (Item.weaponType, Bot.weaponType): не перейменовувати.
+//   power — з яких характеристик складається «сила удару» (сума коефіцієнтів ≈ 1);
+//   особливості: dodgeMinus — суперник ухиляється на стільки % рідше; critBonus — +% до шансу криту;
+//   critMult — множник критичного удару (звичайно 1,75); armorPierce — яку частку броні ігнорує удар.
+const WEAPON_TYPES = {
+  fists: {
+    name: 'Без зброї',
+    power: { strength: 1 },
+    trait: 'Б\'є лише силою, без особливостей.',
+  },
+  knife: {
+    name: 'Ніж / кинджал',
+    power: { strength: 0.6, agility: 0.4 },
+    dodgeMinus: 5,
+    trait: 'Точний: суперник ухиляється на 5% рідше.',
+  },
+  sword: {
+    name: 'Меч / шабля',
+    power: { strength: 0.6, intuition: 0.4 },
+    critBonus: 5,
+    trait: 'Гострий: +5% до шансу криту.',
+  },
+  axe: {
+    name: 'Сокира',
+    power: { strength: 0.7, endurance: 0.3 },
+    critMult: 1.9,
+    trait: 'Нищівний: критичний удар ×1,9 замість ×1,75.',
+  },
+  mace: {
+    name: 'Булава / молот',
+    power: { strength: 1 },
+    armorPierce: 0.3,
+    trait: 'Дробить броню: ігнорує 30% броні суперника.',
+  },
+};
+
+const STAT_SHORT = { strength: 'Сила', agility: 'Спритність', intuition: 'Інтуїція', endurance: 'Витривалість' };
+
+function weaponOf(stats) {
+  return WEAPON_TYPES[stats?.weaponType] && Object.hasOwn(WEAPON_TYPES, stats.weaponType)
+    ? WEAPON_TYPES[stats.weaponType]
+    : WEAPON_TYPES.fists;
+}
+
+// «Сила удару»: зважена сума характеристик за типом зброї.
+function attackPower(stats) {
+  const w = weaponOf(stats);
+  return Object.entries(w.power).reduce((sum, [k, c]) => sum + (stats[k] || 0) * c, 0);
+}
+
+// Розкид шкоди від сили удару та зброї (без броні й криту).
 function damageRange(stats) {
-  const min = Math.max(3, Math.round(stats.strength * 1.5) + (stats.damageMin || 0));
-  const max = Math.max(min, Math.round(stats.strength * 2.4 + 4) + (stats.damageMax || 0));
+  const power = attackPower(stats);
+  const min = Math.max(3, Math.round(power * 1.5) + (stats.damageMin || 0));
+  const max = Math.max(min, Math.round(power * 2.4 + 4) + (stats.damageMax || 0));
   return { min, max };
+}
+
+// Для інтерфейсу: назва, формула сили удару й особливість кожного типу.
+function weaponTypesView() {
+  return Object.entries(WEAPON_TYPES).map(([key, w]) => ({
+    key,
+    name: w.name,
+    power: w.power,
+    formula: Object.entries(w.power).map(([k, c]) => `${STAT_SHORT[k]} × ${String(c).replace('.', ',')}`).join(' + '),
+    trait: w.trait,
+  }));
 }
 
 // mods — модифікатори прийомів на цей раунд:
@@ -43,18 +105,19 @@ function resolveStrike(attackerName, attackerStats, defenderName, defenderStats,
   const isBlocked = defenderBlockZones.includes(attackZone) && !mods.ignoreBlock;
   const pierced = defenderBlockZones.includes(attackZone) && mods.ignoreBlock;
 
+  const weapon = weaponOf(attackerStats);
   const dodgeChance = mods.noDodge ? 0 : clamp(
-    5 + defenderStats.agility * 1.4 - attackerStats.agility * 0.6 + (mods.dodgeBonus || 0),
-    3,
+    5 + defenderStats.agility * 1.4 - attackerStats.agility * 0.6 + (mods.dodgeBonus || 0) - (weapon.dodgeMinus || 0),
+    weapon.dodgeMinus ? 0 : 3,
     45 + (mods.dodgeBonus || 0)
   );
   const critChance = clamp(
-    5 + attackerStats.intuition * 1.5 - defenderStats.intuition * 0.5,
+    5 + attackerStats.intuition * 1.5 - defenderStats.intuition * 0.5 + (weapon.critBonus || 0),
     4,
-    50
+    50 + (weapon.critBonus || 0)
   );
 
-  const defenderArmor = (defenderStats.armor || 0) + (mods.armorBonus || 0);
+  const defenderArmor = ((defenderStats.armor || 0) + (mods.armorBonus || 0)) * (1 - (weapon.armorPierce || 0));
 
   const { min: minDmg, max: maxDmg } = damageRange(attackerStats);
   const rawDamage = Math.round(randomInt(minDmg, maxDmg) * (mods.damageMult || 1) * (mods.incomingMult || 1));
@@ -88,7 +151,7 @@ function resolveStrike(attackerName, attackerStats, defenderName, defenderStats,
   }
 
   if (isCrit) {
-    const critDamage = applyArmor(Math.round(rawDamage * 1.75));
+    const critDamage = applyArmor(Math.round(rawDamage * (weapon.critMult || 1.75)));
     return {
       damage: critDamage,
       type: 'crit',
@@ -122,7 +185,11 @@ module.exports = {
   BLOCK_PAIRS,
   clamp,
   randomInt,
+  WEAPON_TYPES,
+  weaponOf,
+  attackPower,
   damageRange,
+  weaponTypesView,
   resolveStrike,
   chooseBotTurn,
 };

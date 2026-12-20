@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { DEFAULT_TECHNIQUES, slotsFor } = require('../services/techniques');
+const { damageRange, weaponOf } = require('../services/combatEngine');
 
 const statsSchema = new mongoose.Schema(
   {
@@ -110,6 +111,8 @@ userSchema.methods.getEffectiveStats = function getEffectiveStats() {
     damageMin: b.damageMin,
     damageMax: b.damageMax,
     armor: b.armor,
+    // Без зброї — кулаки; зброя без типу б'є як булава.
+    weaponType: this.equipment?.weapon ? this.equipment.weapon.weaponType || 'mace' : 'fists',
   };
 };
 
@@ -165,6 +168,8 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     freeStats: this.freeStats,
     stats: this.stats,
     effectiveStats,
+    damage: damageRange(effectiveStats),
+    weapon: { type: effectiveStats.weaponType, name: weaponOf(effectiveStats).name, trait: weaponOf(effectiveStats).trait },
     inventory: this.inventory || [],
     equipment: this.equipment || { weapon: null, armor: null, helmet: null, ring: null },
     hp: this.hp,

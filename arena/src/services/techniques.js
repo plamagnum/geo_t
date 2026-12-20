@@ -3,7 +3,7 @@
 // Прийом коштує очки і змінює поточний раунд або діє кілька раундів (ефект).
 // Прийоми вибирають у слоти перед боєм; у бою доступні лише вибрані.
 
-const { clamp, randomInt, damageRange, resolveStrike } = require('./combatEngine');
+const { clamp, randomInt, damageRange, resolveStrike, weaponOf } = require('./combatEngine');
 
 const TACTICS = ['hit', 'crit', 'block', 'dodge', 'wound'];
 const TACTIC_LABELS = {
@@ -276,7 +276,7 @@ function resolveRound(sideA, sideB) {
     if (!myMods.riposte || strikes[1 - i].damage > 0) return;
     const { min, max } = damageRange(me.stats);
     const raw = randomInt(min, max) * myMods.riposte * myMods.damageMult * enemyMods.incomingMult;
-    const armor = (enemy.stats.armor || 0) + enemyMods.armorBonus;
+    const armor = ((enemy.stats.armor || 0) + enemyMods.armorBonus) * (1 - (weaponOf(me.stats).armorPierce || 0));
     const dmg = Math.max(1, Math.round(raw - armor * 0.45));
     damage[i] += dmg;
     log.push({ type: 'hit', text: `${me.name} провів контрудар по ${enemy.name} на -${dmg} HP!` });

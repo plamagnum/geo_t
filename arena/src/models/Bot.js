@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { WEAPON_TYPES } = require('../services/combatEngine');
 
 const botSchema = new mongoose.Schema(
   {
@@ -13,6 +14,8 @@ const botSchema = new mongoose.Schema(
       intuition: { type: Number, default: 4, min: 1 },
       endurance: { type: Number, default: 4, min: 1 },
     },
+    // Чим б'ється бот: тип зброї з services/combatEngine.js (бонусів речей у бота немає).
+    weaponType: { type: String, enum: Object.keys(WEAPON_TYPES), default: 'fists' },
     maxHp: { type: Number, default: 100, min: 20 },
     isActive: { type: Boolean, default: true },
   },
@@ -23,5 +26,17 @@ botSchema.pre('save', function recalcBotHp(next) {
   this.maxHp = 60 + this.stats.endurance * 10 + (this.level - 1) * 15;
   next();
 });
+
+// Характеристики для розрахунку бою: стати + тип зброї.
+botSchema.methods.combatStats = function combatStats() {
+  const s = this.stats || {};
+  return {
+    strength: s.strength,
+    agility: s.agility,
+    intuition: s.intuition,
+    endurance: s.endurance,
+    weaponType: this.weaponType || 'fists',
+  };
+};
 
 module.exports = mongoose.model('Bot', botSchema);
