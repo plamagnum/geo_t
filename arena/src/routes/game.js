@@ -5,7 +5,8 @@ const PvpBattle = require('../models/PvpBattle');
 const StudyReward = require('../models/StudyReward');
 const { requireAuth } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
-const { ZONES, BLOCK_PAIRS, chooseBotTurn, weaponTypesView } = require('../services/combatEngine');
+const { ZONES, BLOCK_PAIRS, weaponTypesView, ZONE_LABELS } = require('../services/combatEngine');
+const { cunningOf, chooseSmartTurn, chooseSmartTechnique, rememberMove } = require('../services/botAI');
 const {
   TECHNIQUES,
   TACTIC_LABELS,
@@ -17,7 +18,6 @@ const {
   validateLoadout,
   techniqueError,
   resolveRound,
-  chooseBotTechnique,
 } = require('../services/techniques');
 
 const router = express.Router();
@@ -237,14 +237,16 @@ router.post('/battles/:id/turn', async (req, res) => {
       : { strength: 5, agility: 5, intuition: 5, endurance: 5, weaponType: 'fists' };
 
     const playerEffective = req.user.getEffectiveStats();
-    const botTurn = chooseBotTurn();
-    const botTechnique = chooseBotTechnique({
+    const history = battle.playerMoves || [];
+    const cunning = cunningOf(bot || { level: battle.botLevel });
+    const botTurn = chooseSmartTurn(history, cunning);
+    const botTechnique = chooseSmartTechnique({
       level: battle.botLevel,
       tactics: battle.botTactics,
       effects: battle.botEffects,
       hp: battle.botHp,
       maxHp: battle.botMaxHp,
-    });
+    }, history, cunning);
     battle.round += 1;
 
     const result = resolveRound(
@@ -281,6 +283,15 @@ router.post('/battles/:id/turn', async (req, res) => {
     battle.botEffects = them.effects;
     if (!battle.playerTechniques?.length) battle.playerTechniques = allowed;
     result.log.forEach((entry) => battle.log.push({ round: battle.round, ...entry }));
+    battle.playerMoves = rememberMove(history, { attackZone, blockPair });
+    // Підказка учню: бот угадав удар, бо гравець повторюється.
+    if (botTurn.predicted === attackZone && result.strikes[0].type === 'block') {
+      battle.log.push({
+        round: battle.round,
+        type: 'system',
+        text: `${battle.botName} передбачив ваш удар у ${ZONE_LABELS[attackZone]}. Не повторюйтеся!`,
+      });
+    }
 
     req.user.hp = battle.playerHp;
 

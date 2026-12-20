@@ -16,6 +16,9 @@ const botSchema = new mongoose.Schema(
     },
     // Чим б'ється бот: тип зброї з services/combatEngine.js (бонусів речей у бота немає).
     weaponType: { type: String, enum: Object.keys(WEAPON_TYPES), default: 'fists' },
+    // Хитрість 0…1: як часто бот діє за розрахунком (вгадує удар, б'є в неприкрите).
+    // null — за рівнем (services/botAI.js → defaultCunning).
+    cunning: { type: Number, min: 0, max: 1, default: null },
     maxHp: { type: Number, default: 100, min: 20 },
     isActive: { type: Boolean, default: true },
   },

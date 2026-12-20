@@ -318,6 +318,20 @@ $('btn-heal').addEventListener('click', async () => {
   }
 });
 
+// Те саме, що botAI.cunningOf: задана хитрість або за рівнем.
+function cunningOf(bot) {
+  if (typeof bot.cunning === 'number') return bot.cunning;
+  return Math.min(0.85, Math.max(0, (bot.level || 1) - 1) * 0.1);
+}
+
+function cunningText(bot) {
+  const c = Math.round(cunningOf(bot) * 100);
+  if (c === 0) return '🎲 Б\'є навмання';
+  if (c < 30) return `🧠 Хитрість ${c}%: іноді помічає повтори`;
+  if (c < 60) return `🧠 Хитрість ${c}%: не повторюйтеся`;
+  return `🧠 Хитрість ${c}%: читає ваші звички`;
+}
+
 function renderBots() {
   const grid = $('bots-grid');
   grid.innerHTML = '';
@@ -335,6 +349,7 @@ function renderBots() {
         <div class="bot-meta">${escapeHtml(bot.title)} • Рівень ${bot.level}</div>
         <div class="bot-meta">HP: ${bot.maxHp} | Сил: ${bot.stats.strength} | Спр: ${bot.stats.agility} | Інт: ${bot.stats.intuition} | Вит: ${bot.stats.endurance}</div>
         <div class="bot-meta">Зброя: ${escapeHtml(weaponType(bot.weaponType || 'fists')?.name || '—')}</div>
+        <div class="bot-meta" title="Як часто бот помічає ваші звички: куди ви б'єте і що блокуєте">${cunningText(bot)}</div>
         <div class="bot-meta">Нагорода: +${bot.rewardXp} XP, +${bot.rewardGold} золота</div>
       </div>
       <button class="btn btn-primary btn-sm" data-fight-bot="${bot._id}">В бій!</button>
@@ -1250,7 +1265,7 @@ function renderAdminBots() {
       <td>${escapeHtml(b.title)}</td>
       <td>Рів. ${b.level} / ${b.maxHp} HP</td>
       <td>+${b.rewardXp} XP, +${b.rewardGold} зол.</td>
-      <td>Сил: ${b.stats.strength} | Спр: ${b.stats.agility} | Інт: ${b.stats.intuition} | Вит: ${b.stats.endurance}<div class="muted">${escapeHtml(weaponType(b.weaponType || 'fists')?.name || '')}</div></td>
+      <td>Сил: ${b.stats.strength} | Спр: ${b.stats.agility} | Інт: ${b.stats.intuition} | Вит: ${b.stats.endurance}<div class="muted">${escapeHtml(weaponType(b.weaponType || 'fists')?.name || '')} • хитрість ${Math.round(cunningOf(b) * 100)}%${typeof b.cunning === 'number' ? '' : ' (за рівнем)'}</div></td>
       <td>
         <div class="action-group">
           <button class="btn btn-ghost btn-xs" data-buff-bot="${b._id}">+2 Стати</button>
@@ -1337,6 +1352,7 @@ $('create-bot-form').addEventListener('submit', async (e) => {
         rewardXp: Number(fd.get('rewardXp')),
         rewardGold: Number(fd.get('rewardGold')),
         weaponType: fd.get('weaponType'),
+        cunning: fd.get('cunning'),
         stats: {
           strength: Number(fd.get('strength')),
           agility: Number(fd.get('agility')),

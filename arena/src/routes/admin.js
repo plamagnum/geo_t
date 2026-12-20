@@ -201,6 +201,12 @@ router.get('/bots', async (req, res) => {
 
 const isWeaponType = (t) => typeof t === 'string' && Object.hasOwn(WEAPON_TYPES, t);
 const botWeapon = (t) => (isWeaponType(t) ? t : 'fists');
+// Хитрість приходить у відсотках (0–100); порожньо — за рівнем.
+const botCunning = (v) => {
+  if (v === null || v === '' || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : null;
+};
 const itemWeapon = (t) => (isWeaponType(t) && t !== 'fists' ? t : 'mace');
 
 router.post('/bots', async (req, res) => {
@@ -218,6 +224,7 @@ router.post('/bots', async (req, res) => {
       rewardGold: Math.max(0, Number(req.body.rewardGold) || 20),
       isActive: req.body.isActive !== false,
       weaponType: botWeapon(req.body.weaponType),
+      cunning: botCunning(req.body.cunning),
       stats: {
         strength: Math.max(1, Number(stats.strength) || 5),
         agility: Math.max(1, Number(stats.agility) || 5),
@@ -244,6 +251,7 @@ router.put('/bots/:id', async (req, res) => {
     if (req.body.rewardGold !== undefined) bot.rewardGold = Math.max(0, Number(req.body.rewardGold));
     if (req.body.isActive !== undefined) bot.isActive = Boolean(req.body.isActive);
     if (req.body.weaponType !== undefined) bot.weaponType = botWeapon(req.body.weaponType);
+    if (req.body.cunning !== undefined) bot.cunning = botCunning(req.body.cunning);
     if (req.body.stats) {
       const s = req.body.stats;
       if (s.strength !== undefined) bot.stats.strength = Math.max(1, Number(s.strength));

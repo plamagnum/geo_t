@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const DEFAULT_BOTS = [
   {
     name: 'Тіньовий Новобранець',
+    cunning: 0,
     weaponType: 'fists',
     title: 'Тренувальний бот (Легкий)',
     level: 1,
@@ -16,6 +17,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Вартовий Арени',
+    cunning: 0.25,
     weaponType: 'sword',
     title: 'Досвідчений мечник (Середній)',
     level: 3,
@@ -25,6 +27,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Залізний Берсерк',
+    cunning: 0.4,
     weaponType: 'axe',
     title: 'Чемпіон підземелля (Складний)',
     level: 5,
@@ -34,6 +37,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Сахарський Кочівник',
+    cunning: 0.1,
     weaponType: 'knife',
     title: 'Спритний розбійник пустелі (Легкий)',
     level: 2,
@@ -43,6 +47,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Карпатський Мольфар',
+    cunning: 0.35,
     weaponType: 'mace',
     title: 'Знахар із гір, б\'є влучно (Середній)',
     level: 4,
@@ -52,6 +57,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Страж Евересту',
+    cunning: 0.5,
     weaponType: 'mace',
     title: 'Повільний, але міцний велетень (Складний)',
     level: 6,
@@ -61,6 +67,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Амазонський Мисливець',
+    cunning: 0.6,
     weaponType: 'knife',
     title: 'Ухиляється від більшості ударів (Складний)',
     level: 7,
@@ -70,6 +77,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Ісландський Вікінг',
+    cunning: 0.7,
     weaponType: 'axe',
     title: 'Шукач вулканів і критичних ударів (Дуже складний)',
     level: 8,
@@ -79,6 +87,7 @@ const DEFAULT_BOTS = [
   },
   {
     name: 'Кракен Маріанської западини',
+    cunning: 0.85,
     weaponType: 'fists',
     title: 'Бос із найглибшого місця Землі (Бос)',
     level: 10,
@@ -347,16 +356,17 @@ async function seedInitialData() {
 
   await seedOnce('bot', Bot, DEFAULT_BOTS, 'бота');
   await seedOnce('item', Item, DEFAULT_ITEMS, 'предмет');
-  await fillWeaponTypes(Bot, DEFAULT_BOTS);
-  await fillWeaponTypes(Item, DEFAULT_ITEMS);
+  await fillMissing(Bot, DEFAULT_BOTS, 'weaponType');
+  await fillMissing(Item, DEFAULT_ITEMS, 'weaponType');
+  await fillMissing(Bot, DEFAULT_BOTS, 'cunning');
 }
 
-// Стандартним ботам і зброї, створеним до появи типів зброї, — їхній тип.
-// Лише де тип ще не записано: вибір адміністратора не перезаписується.
-async function fillWeaponTypes(Model, list) {
+// Нові поля (тип зброї, хитрість) для стандартних записів, створених до їх появи.
+// Лише де поле ще не записано: вибір адміністратора не перезаписується.
+async function fillMissing(Model, list, field) {
   for (const data of list) {
-    if (!data.weaponType) continue;
-    await Model.updateOne({ name: data.name, weaponType: { $exists: false } }, { $set: { weaponType: data.weaponType } });
+    if (data[field] === undefined) continue;
+    await Model.updateOne({ name: data.name, [field]: { $exists: false } }, { $set: { [field]: data[field] } });
   }
 }
 

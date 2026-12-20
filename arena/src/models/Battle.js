@@ -47,6 +47,11 @@ const battleSchema = new mongoose.Schema(
     playerTactics: { type: tacticsSchema, default: () => ({}) },
     botTactics: { type: tacticsSchema, default: () => ({}) },
     playerEffects: { type: [effectSchema], default: [] },
+    // Останні ходи гравця: з них бот шукає звички (services/botAI.js).
+    playerMoves: {
+      type: [new mongoose.Schema({ attackZone: String, blockPair: String }, { _id: false })],
+      default: [],
+    },
     botEffects: { type: [effectSchema], default: [] },
     // Гравець здався (status — lost).
     fled: { type: Boolean, default: false },

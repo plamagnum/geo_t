@@ -464,7 +464,8 @@
             <div class="form-help">
               Бот б'ється за тими самими правилами, що й гравець. <strong>HP рахується автоматично</strong>:
               60 + Витривалість × 10 + (Рівень − 1) × 15. Зброї й броні в бота немає — сила задається лише характеристиками.
-              Прийоми бот бере ті, що відкриті на його рівні.
+              Прийоми бот бере ті, що відкриті на його рівні. <strong>Хитрий бот</strong> пам'ятає 8 останніх ходів гравця:
+              блокує, куди гравець б'є найчастіше, і б'є туди, що гравець рідко прикриває. Проти гравця, який міняє ходи, хитрість майже нічого не дає.
             </div>
             <div class="form-grid">
               <label class="field field-wide"><span>Ім'я бота</span><input name="name" required placeholder="Напр. Карпатський Мольфар" /></label>
@@ -486,6 +487,7 @@
                 </select>
                 <small id="bot-weapon-hint"></small>
               </label>
+              <label class="field"><span>Хитрість, %</span><input name="cunning" type="number" min="0" max="100" placeholder="за рівнем" /><small>Як часто бот вгадує ваш удар і б'є в неприкрите (0 — навмання). Порожньо — 10% за кожен рівень після першого, до 85%</small></label>
               <div class="field field-preview"><span>Підсумок</span><strong id="bot-form-preview">—</strong></div>
             </div>
             <button class="btn btn-success btn-sm" type="submit">Створити бота</button>
