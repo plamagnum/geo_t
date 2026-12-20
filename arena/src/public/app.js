@@ -27,6 +27,7 @@ const state = {
   pvpTechnique: null,
   pvpTechRound: null,
   weaponTypes: {},
+  sets: {},
 };
 
 const TACTIC_KEYS = ['hit', 'crit', 'block', 'dodge', 'wound'];
@@ -123,6 +124,35 @@ function damageWithWeapon(item) {
     eff[k] = (eff[k] || 0) - (cur[k] || 0) + (next[k] || 0);
   });
   return damageOf(eff, itemWeaponKey(item));
+}
+
+// ==================== SETS ====================
+
+async function loadSets() {
+  try {
+    const data = await api('/api/game/sets');
+    state.sets = Object.fromEntries(data.sets.map((x) => [x.key, x]));
+    renderCharacter();
+    updateItemSetHint();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+// Скільки речей комплекту зараз одягнено.
+function wornOfSet(key) {
+  return (state.user?.sets || []).find((x) => x.key === key)?.count || 0;
+}
+
+function setTiersHtml(set, worn) {
+  return set.tiers.map((t) => `<div class="set-tier${worn >= t.pieces ? ' on' : ''}">${t.pieces === set.size ? 'Повний набір' : `${t.pieces} речі`}: ${formatBonuses(t.bonuses)}</div>`).join('');
+}
+
+function setHtml(key) {
+  const set = state.sets[key];
+  if (!set) return '';
+  const worn = wornOfSet(key);
+  return `<div class="set-line"><strong>🧩 ${escapeHtml(set.name)}</strong> <span class="muted">одягнено ${worn} з ${set.size}</span>${setTiersHtml(set, worn)}</div>`;
 }
 
 async function loadWeaponTypes() {
@@ -293,6 +323,10 @@ function renderCharacter() {
     <span>Броня: <strong>${eff.armor || 0}</strong></span>
   `;
   $('char-weapon-type').innerHTML = weaponHtml(eff.weaponType || 'fists');
+  $('char-sets').innerHTML = (u.sets || []).map((x) => {
+    const set = state.sets[x.key];
+    return set ? `<div class="set-line"><strong>🧩 ${escapeHtml(set.name)}</strong> <span class="muted">${x.count} з ${set.size}</span>${setTiersHtml(set, x.count)}</div>` : '';
+  }).join('');
 
   const eqList = $('char-equipped-list');
   eqList.innerHTML = '';
@@ -686,6 +720,7 @@ function renderShopAndGear() {
         <strong>${item ? escapeHtml(item.name) : 'Порожньо'}</strong>
         ${item ? `<div class="bonus-tag">${formatBonuses(item.bonuses)}</div>` : ''}
         ${item && slot === 'weapon' ? weaponHtml(itemWeaponKey(item), false) : ''}
+        ${item?.set && state.sets[item.set] ? `<div class="set-line"><strong>🧩 ${escapeHtml(state.sets[item.set].name)}</strong></div>` : ''}
       </div>
       ${
         item
@@ -728,6 +763,7 @@ function renderShopAndGear() {
           <strong>${escapeHtml(item.name)}</strong> <span class="muted">(${SLOT_LABELS[item.slot]})</span>
           <div class="bonus-tag">${formatBonuses(item.bonuses)}</div>
           ${item.slot === 'weapon' ? weaponHtml(itemWeaponKey(item), false) : ''}
+          ${item.set && state.sets[item.set] ? `<div class="set-line"><strong>🧩 ${escapeHtml(state.sets[item.set].name)}</strong></div>` : ''}
         </div>
         <div class="action-group">
           ${
@@ -774,9 +810,11 @@ function renderShopAndGear() {
   const grid = $('shop-items-grid');
   grid.innerHTML = '';
   const ownedIds = new Set(inv.map((i) => i?._id).filter(Boolean));
-  const items = state.shopItems.filter(
-    (it) => state.shopFilter === 'all' || it.slot === state.shopFilter
-  );
+  const items = state.shopItems
+    .filter((it) => state.shopFilter === 'all'
+      || (state.shopFilter === 'sets' ? Boolean(it.set) : it.slot === state.shopFilter))
+    // У фільтрі «Комплекти» — речі одного комплекту поруч.
+    .sort((a, b) => (state.shopFilter === 'sets' ? (a.minLevel - b.minLevel) || String(a.set).localeCompare(String(b.set)) : 0));
 
   items.forEach((item) => {
     const owned = ownedIds.has(item._id);
@@ -789,6 +827,7 @@ function renderShopAndGear() {
         <div class="bot-meta">${SLOT_LABELS[item.slot]} • Мін. рівень: ${item.minLevel}</div>
         <div class="bonus-tag" style="margin: 4px 0;">${formatBonuses(item.bonuses)}</div>
         ${item.slot === 'weapon' ? weaponCompareHtml(item) : ''}
+        ${item.set ? setHtml(item.set) : ''}
         <div class="bot-meta">${escapeHtml(item.description || '')}</div>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
@@ -1336,6 +1375,19 @@ function updateItemWeaponField() {
   $('item-weapon-hint').innerHTML = isWeapon ? weaponHtml(form.elements.weaponType.value) : '';
 }
 $('create-item-form').addEventListener('change', updateItemWeaponField);
+
+function updateItemSetHint() {
+  const form = $('create-item-form');
+  const select = form.elements.set;
+  if (select.options.length <= 1) {
+    Object.values(state.sets).forEach((x) => select.add(new Option(x.name, x.key)));
+  }
+  const set = state.sets[select.value];
+  $('item-set-hint').innerHTML = set
+    ? setTiersHtml(set, 0)
+    : 'Річ без комплекту. Комплект дає бонус за 2 одягнені речі й більший — за повний набір із 4 (по речі на кожен слот).';
+}
+$('create-item-form').addEventListener('change', updateItemSetHint);
 $('create-bot-form').addEventListener('input', updateBotPreview);
 updateBotPreview();
 
@@ -1380,7 +1432,7 @@ function renderAdminItems() {
     tr.innerHTML = `
       <td><strong>${escapeHtml(it.name)}</strong></td>
       <td>${SLOT_LABELS[it.slot] || it.slot}${it.slot === 'weapon' ? `<div class="muted">${escapeHtml(weaponType(itemWeaponKey(it))?.name || '')}</div>` : ''}</td>
-      <td>${it.price} зол. / Рів. ${it.minLevel}</td>
+      <td>${it.price} зол. / Рів. ${it.minLevel}${it.set && state.sets[it.set] ? `<div class="muted">🧩 ${escapeHtml(state.sets[it.set].name)}</div>` : ''}</td>
       <td class="bonus-tag">${formatBonuses(it.bonuses)}</td>
       <td><button class="btn btn-danger btn-xs" data-del-item="${it._id}">Видал.</button></td>
     `;
@@ -1411,6 +1463,7 @@ $('create-item-form').addEventListener('submit', async (e) => {
         name: fd.get('name'),
         slot: fd.get('slot'),
         weaponType: fd.get('slot') === 'weapon' ? fd.get('weaponType') : null,
+        set: fd.get('set') || null,
         price: Number(fd.get('price')),
         minLevel: Number(fd.get('minLevel')),
         description: fd.get('description'),
@@ -1910,6 +1963,7 @@ async function loadGameState() {
     api('/api/game/battles/state'),
     loadTechniques(),
     loadWeaponTypes(),
+    loadSets(),
   ]);
   state.bots = botsData.bots;
   state.activeBattle = battlesData.activeBattle;

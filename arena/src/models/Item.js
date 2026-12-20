@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { WEAPON_TYPES } = require('../services/combatEngine');
+const { SETS } = require('../services/sets');
 
 const bonusSchema = new mongoose.Schema(
   {
@@ -30,6 +31,8 @@ const itemSchema = new mongoose.Schema(
       enum: [...Object.keys(WEAPON_TYPES).filter((k) => k !== 'fists'), null],
       default: null,
     },
+    // Комплект (services/sets.js): за 2 і 4 одягнені речі одного комплекту — бонус.
+    set: { type: String, enum: [...Object.keys(SETS), null], default: null },
     price: { type: Number, required: true, min: 1 },
     minLevel: { type: Number, default: 1, min: 1 },
     bonuses: {

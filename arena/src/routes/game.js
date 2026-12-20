@@ -6,6 +6,7 @@ const StudyReward = require('../models/StudyReward');
 const { requireAuth } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
 const { ZONES, BLOCK_PAIRS, weaponTypesView, ZONE_LABELS } = require('../services/combatEngine');
+const { setsView } = require('../services/sets');
 const { cunningOf, chooseSmartTurn, chooseSmartTechnique, rememberMove } = require('../services/botAI');
 const {
   TECHNIQUES,
@@ -36,6 +37,11 @@ router.get('/bots', async (req, res) => {
 // Типи зброї: формула сили удару й особливість (для магазину, персонажа й адмінки)
 router.get('/weapon-types', (req, res) => {
   res.json({ types: weaponTypesView() });
+});
+
+// Комплекти речей і бонуси за 2 та 4 речі
+router.get('/sets', (req, res) => {
+  res.json({ sets: setsView() });
 });
 
 // Розподіл вільних очок характеристик гравцем

@@ -119,6 +119,7 @@
             </div>
             <div class="gear-summary" id="char-combat-summary"></div>
             <div id="char-weapon-type" class="weapon-summary"></div>
+            <div id="char-sets" class="weapon-summary"></div>
           </div>
 
           <div class="stats-block">
@@ -364,6 +365,7 @@
               <button class="btn btn-ghost btn-xs" data-slot-filter="armor" type="button">Броня</button>
               <button class="btn btn-ghost btn-xs" data-slot-filter="helmet" type="button">Шоломи</button>
               <button class="btn btn-ghost btn-xs" data-slot-filter="ring" type="button">Кільця</button>
+              <button class="btn btn-ghost btn-xs" data-slot-filter="sets" type="button">🧩 Комплекти</button>
             </div>
           </div>
           <div id="shop-items-grid" class="bots-grid"></div>
@@ -541,6 +543,10 @@
                   <option value="mace">Булава / молот</option>
                 </select>
                 <small id="item-weapon-hint"></small>
+              </label>
+              <label class="field field-wide"><span>Комплект</span>
+                <select name="set"><option value="">Без комплекту</option></select>
+                <small id="item-set-hint"></small>
               </label>
               <label class="field"><span>Ціна (золото)</span><input name="price" type="number" min="1" value="100" /><small>Продаж назад — за 50%</small></label>
               <label class="field"><span>Мінімальний рівень</span><input name="minLevel" type="number" min="1" value="1" /><small>З якого рівня можна купити</small></label>

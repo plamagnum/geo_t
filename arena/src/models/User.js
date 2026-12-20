@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { DEFAULT_TECHNIQUES, slotsFor } = require('../services/techniques');
 const { damageRange, weaponOf } = require('../services/combatEngine');
+const { setBonuses } = require('../services/sets');
 
 const statsSchema = new mongoose.Schema(
   {
@@ -86,6 +87,11 @@ userSchema.methods.getEquipmentBonuses = function getEquipmentBonuses() {
     armor: 0,
   };
   const eq = this.equipment || {};
+  const worn = ['weapon', 'armor', 'helmet', 'ring'].map((slot) => eq[slot]).filter((it) => it && it.bonuses);
+  // Бонус комплектів (services/sets.js) — до бонусів речей.
+  Object.entries(setBonuses(worn).bonus).forEach(([k, v]) => {
+    totals[k] += v;
+  });
   ['weapon', 'armor', 'helmet', 'ring'].forEach((slot) => {
     const item = eq[slot];
     if (item && item.bonuses) {
@@ -169,6 +175,7 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     stats: this.stats,
     effectiveStats,
     damage: damageRange(effectiveStats),
+    sets: setBonuses(['weapon', 'armor', 'helmet', 'ring'].map((k) => this.equipment?.[k]).filter((it) => it && it.bonuses)).sets,
     weapon: { type: effectiveStats.weaponType, name: weaponOf(effectiveStats).name, trait: weaponOf(effectiveStats).trait },
     inventory: this.inventory || [],
     equipment: this.equipment || { weapon: null, armor: null, helmet: null, ring: null },

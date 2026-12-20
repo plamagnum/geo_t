@@ -874,3 +874,10 @@ code {
 .dmg-up { color: var(--emerald); }
 .dmg-down { color: var(--crimson); }
 .field small .weapon-line { margin: 0; }
+
+/* ===== Комплекти ===== */
+.set-line { font-size: 12px; margin: 4px 0; line-height: 1.4; }
+.set-line strong { color: #c4b5fd; }
+.set-tier { color: var(--muted); }
+.set-tier.on { color: var(--emerald); font-weight: 600; }
+.field small .set-tier { font-size: 11px; }

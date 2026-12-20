@@ -9,6 +9,7 @@ const ArenaEvent = require('../models/ArenaEvent');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
 const { WEAPON_TYPES } = require('../services/combatEngine');
+const { isSet } = require('../services/sets');
 const stats = require('./stats');
 
 const router = express.Router();
@@ -302,6 +303,7 @@ router.post('/items', async (req, res) => {
       description: String(req.body.description || '').trim(),
       slot,
       weaponType: slot === 'weapon' ? itemWeapon(req.body.weaponType) : null,
+      set: isSet(req.body.set) ? req.body.set : null,
       price: Math.max(1, Number(req.body.price) || 50),
       minLevel: Math.max(1, Number(req.body.minLevel) || 1),
       bonuses: {
