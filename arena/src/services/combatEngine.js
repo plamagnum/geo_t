@@ -28,14 +28,25 @@ function randomChoice(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function resolveStrike(attackerName, attackerStats, defenderName, defenderStats, attackZone, defenderBlockZones) {
-  const zoneLabel = ZONE_LABELS[attackZone] || attackZone;
-  const isBlocked = defenderBlockZones.includes(attackZone);
+// Розкид шкоди від сили та зброї (без броні й криту).
+function damageRange(stats) {
+  const min = Math.max(3, Math.round(stats.strength * 1.5) + (stats.damageMin || 0));
+  const max = Math.max(min, Math.round(stats.strength * 2.4 + 4) + (stats.damageMax || 0));
+  return { min, max };
+}
 
-  const dodgeChance = clamp(
-    5 + defenderStats.agility * 1.4 - attackerStats.agility * 0.6,
+// mods — модифікатори прийомів на цей раунд:
+//   damageMult (множник шкоди нападника), noDodge, ignoreBlock — від нападника;
+//   dodgeBonus, armorBonus, incomingMult — від захисника.
+function resolveStrike(attackerName, attackerStats, defenderName, defenderStats, attackZone, defenderBlockZones, mods = {}) {
+  const zoneLabel = ZONE_LABELS[attackZone] || attackZone;
+  const isBlocked = defenderBlockZones.includes(attackZone) && !mods.ignoreBlock;
+  const pierced = defenderBlockZones.includes(attackZone) && mods.ignoreBlock;
+
+  const dodgeChance = mods.noDodge ? 0 : clamp(
+    5 + defenderStats.agility * 1.4 - attackerStats.agility * 0.6 + (mods.dodgeBonus || 0),
     3,
-    45
+    45 + (mods.dodgeBonus || 0)
   );
   const critChance = clamp(
     5 + attackerStats.intuition * 1.5 - defenderStats.intuition * 0.5,
@@ -43,13 +54,10 @@ function resolveStrike(attackerName, attackerStats, defenderName, defenderStats,
     50
   );
 
-  const weaponMin = attackerStats.damageMin || 0;
-  const weaponMax = attackerStats.damageMax || 0;
-  const defenderArmor = defenderStats.armor || 0;
+  const defenderArmor = (defenderStats.armor || 0) + (mods.armorBonus || 0);
 
-  const minDmg = Math.max(3, Math.round(attackerStats.strength * 1.5) + weaponMin);
-  const maxDmg = Math.max(minDmg, Math.round(attackerStats.strength * 2.4 + 4) + weaponMax);
-  const rawDamage = randomInt(minDmg, maxDmg);
+  const { min: minDmg, max: maxDmg } = damageRange(attackerStats);
+  const rawDamage = Math.round(randomInt(minDmg, maxDmg) * (mods.damageMult || 1) * (mods.incomingMult || 1));
   const isCrit = Math.random() * 100 < critChance;
   const isDodged = Math.random() * 100 < dodgeChance;
 
@@ -92,7 +100,9 @@ function resolveStrike(attackerName, attackerStats, defenderName, defenderStats,
   return {
     damage: finalDamage,
     type: 'hit',
-    text: `${attackerName} влучив у ${zoneLabel} по ${defenderName} на -${finalDamage} HP.`,
+    text: pierced
+      ? `${attackerName} пробив блок ${defenderName} і влучив у ${zoneLabel} на -${finalDamage} HP.`
+      : `${attackerName} влучив у ${zoneLabel} по ${defenderName} на -${finalDamage} HP.`,
   };
 }
 
@@ -110,6 +120,9 @@ module.exports = {
   ZONES,
   ZONE_LABELS,
   BLOCK_PAIRS,
+  clamp,
+  randomInt,
+  damageRange,
   resolveStrike,
   chooseBotTurn,
 };

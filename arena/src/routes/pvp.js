@@ -4,7 +4,8 @@ const Battle = require('../models/Battle');
 const PvpBattle = require('../models/PvpBattle');
 const { requireAuth } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
-const { ZONES, BLOCK_PAIRS, resolveStrike } = require('../services/combatEngine');
+const { ZONES, BLOCK_PAIRS } = require('../services/combatEngine');
+const { loadoutOf, normTactics, techniqueError, resolveRound, effectsView } = require('../services/techniques');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -35,6 +36,13 @@ function formatBattleForUser(battle, userId) {
     opponentLevel: battle.opponentLevel,
     opponentHp: battle.opponentHp,
     opponentMaxHp: battle.opponentMaxHp,
+    // Свої прийоми й очки — повністю; суперника — лише очки й активні ефекти (прийом ходу прихований).
+    myTechniques: isChallenger ? battle.challengerTechniques || [] : battle.opponentTechniques || [],
+    myTactics: normTactics(isChallenger ? battle.challengerTactics : battle.opponentTactics),
+    opponentTactics: normTactics(isChallenger ? battle.opponentTactics : battle.challengerTactics),
+    myEffects: effectsView(isChallenger ? battle.challengerEffects : battle.opponentEffects),
+    opponentEffects: effectsView(isChallenger ? battle.opponentEffects : battle.challengerEffects),
+    myPendingTechnique: (isChallenger ? battle.pendingMoves?.challenger?.technique : battle.pendingMoves?.opponent?.technique) || null,
     myMoveSubmitted: myPending,
     opponentMoveSubmitted: oppPending,
     winnerId: battle.winnerId,
@@ -105,6 +113,7 @@ router.post('/challenges', async (req, res) => {
       challengerHp: req.user.hp,
       challengerMaxHp: req.user.maxHp,
       challengerStats: req.user.getEffectiveStats(),
+      challengerTechniques: loadoutOf(req.user),
       status: 'waiting',
       round: 0,
       log: [
@@ -174,6 +183,7 @@ router.post('/challenges/:id/accept', async (req, res) => {
     battle.opponentHp = req.user.hp;
     battle.opponentMaxHp = req.user.maxHp;
     battle.opponentStats = req.user.getEffectiveStats();
+    battle.opponentTechniques = loadoutOf(req.user);
     battle.status = 'active';
     battle.round = 1;
     battle.log.push({
@@ -193,6 +203,7 @@ router.post('/challenges/:id/accept', async (req, res) => {
 router.post('/battles/:id/turn', async (req, res) => {
   try {
     const { attackZone, blockPair } = req.body;
+    const technique = req.body.technique || null;
     if (!ZONES.includes(attackZone)) {
       return res.status(400).json({ error: 'Оберіть коректну зону удару' });
     }
@@ -216,41 +227,54 @@ router.post('/battles/:id/turn', async (req, res) => {
       return res.status(400).json({ error: 'Ви вже зробили хід у цьому раунді. Очікуйте суперника.' });
     }
 
-    battle.pendingMoves[mySlot] = { attackZone, blockPair };
+    const techError = techniqueError(technique, battle[`${mySlot}Techniques`] || [], battle[`${mySlot}Tactics`]);
+    if (techError) {
+      return res.status(400).json({ error: techError });
+    }
+
+    battle.pendingMoves[mySlot] = { attackZone, blockPair, technique };
 
     const cMove = battle.pendingMoves.challenger;
     const oMove = battle.pendingMoves.opponent;
 
     if (cMove?.attackZone && oMove?.attackZone) {
       const currentRound = battle.round;
-      const cStrike = resolveStrike(
-        battle.challengerName,
-        battle.challengerStats,
-        battle.opponentName,
-        battle.opponentStats,
-        cMove.attackZone,
-        BLOCK_PAIRS[oMove.blockPair]
+      const result = resolveRound(
+        {
+          name: battle.challengerName,
+          stats: battle.challengerStats,
+          hp: battle.challengerHp,
+          maxHp: battle.challengerMaxHp,
+          attackZone: cMove.attackZone,
+          blockZones: BLOCK_PAIRS[cMove.blockPair],
+          technique: cMove.technique,
+          tactics: battle.challengerTactics,
+          effects: battle.challengerEffects,
+        },
+        {
+          name: battle.opponentName,
+          stats: battle.opponentStats,
+          hp: battle.opponentHp,
+          maxHp: battle.opponentMaxHp,
+          attackZone: oMove.attackZone,
+          blockZones: BLOCK_PAIRS[oMove.blockPair],
+          technique: oMove.technique,
+          tactics: battle.opponentTactics,
+          effects: battle.opponentEffects,
+        }
       );
-      const oStrike = resolveStrike(
-        battle.opponentName,
-        battle.opponentStats,
-        battle.challengerName,
-        battle.challengerStats,
-        oMove.attackZone,
-        BLOCK_PAIRS[cMove.blockPair]
-      );
-
-      battle.opponentHp = Math.max(0, battle.opponentHp - cStrike.damage);
-      battle.challengerHp = Math.max(0, battle.challengerHp - oStrike.damage);
-
-      battle.log.push(
-        { round: currentRound, type: cStrike.type, text: cStrike.text },
-        { round: currentRound, type: oStrike.type, text: oStrike.text }
-      );
+      const [cSide, oSide] = result.sides;
+      battle.challengerHp = cSide.hp;
+      battle.opponentHp = oSide.hp;
+      battle.challengerTactics = cSide.tactics;
+      battle.opponentTactics = oSide.tactics;
+      battle.challengerEffects = cSide.effects;
+      battle.opponentEffects = oSide.effects;
+      result.log.forEach((entry) => battle.log.push({ round: currentRound, ...entry }));
 
       battle.pendingMoves = {
-        challenger: { attackZone: null, blockPair: null },
-        opponent: { attackZone: null, blockPair: null },
+        challenger: { attackZone: null, blockPair: null, technique: null },
+        opponent: { attackZone: null, blockPair: null, technique: null },
       };
 
       const [challengerUser, opponentUser] = await Promise.all([

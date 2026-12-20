@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { tacticsSchema, effectSchema } = require('./combatParts');
 
 const logEntrySchema = new mongoose.Schema(
   {
@@ -6,7 +7,7 @@ const logEntrySchema = new mongoose.Schema(
     text: { type: String, required: true },
     type: {
       type: String,
-      enum: ['hit', 'crit', 'block', 'dodge', 'system'],
+      enum: ['hit', 'crit', 'block', 'dodge', 'technique', 'system'],
       default: 'system',
     },
   },
@@ -17,6 +18,7 @@ const moveSchema = new mongoose.Schema(
   {
     attackZone: { type: String, default: null },
     blockPair: { type: String, default: null },
+    technique: { type: String, default: null },
   },
   { _id: false }
 );
@@ -47,6 +49,9 @@ const pvpBattleSchema = new mongoose.Schema(
     challengerHp: { type: Number, required: true },
     challengerMaxHp: { type: Number, required: true },
     challengerStats: { type: snapshotStatsSchema, required: true },
+    challengerTechniques: { type: [String], default: [] },
+    challengerTactics: { type: tacticsSchema, default: () => ({}) },
+    challengerEffects: { type: [effectSchema], default: [] },
 
     opponentId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -59,6 +64,9 @@ const pvpBattleSchema = new mongoose.Schema(
     opponentHp: { type: Number, default: 0 },
     opponentMaxHp: { type: Number, default: 0 },
     opponentStats: { type: snapshotStatsSchema, default: null },
+    opponentTechniques: { type: [String], default: [] },
+    opponentTactics: { type: tacticsSchema, default: () => ({}) },
+    opponentEffects: { type: [effectSchema], default: [] },
 
     status: {
       type: String,

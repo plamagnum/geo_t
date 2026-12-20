@@ -2,14 +2,23 @@ const express = require('express');
 const Bot = require('../models/Bot');
 const Battle = require('../models/Battle');
 const PvpBattle = require('../models/PvpBattle');
+const StudyReward = require('../models/StudyReward');
 const { requireAuth } = require('../middleware/auth');
 const { logEvent } = require('../services/events');
+const { ZONES, BLOCK_PAIRS, chooseBotTurn } = require('../services/combatEngine');
 const {
-  ZONES,
-  BLOCK_PAIRS,
-  resolveStrike,
-  chooseBotTurn,
-} = require('../services/combatEngine');
+  TECHNIQUES,
+  TACTIC_LABELS,
+  TACTIC_ICONS,
+  TACTIC_CAP,
+  slotsFor,
+  loadoutOf,
+  catalogFor,
+  validateLoadout,
+  techniqueError,
+  resolveRound,
+  chooseBotTechnique,
+} = require('../services/techniques');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -47,6 +56,46 @@ router.post('/stats/allocate', async (req, res) => {
     return res.json({ user: req.user.toSafeJSON() });
   } catch (err) {
     return res.status(500).json({ error: 'Помилка оновлення характеристик' });
+  }
+});
+
+// Рівень і навчальні успіхи, від яких залежить, які прийоми відкриті.
+async function progressOf(user) {
+  const marks = new Set(Object.values(TECHNIQUES).filter((t) => t.study).map((t) => t.study.mark));
+  const minMark = marks.size ? Math.min(...marks) : 10;
+  const studyCount = user.geoUserId
+    ? await StudyReward.countDocuments({ geoUser: user.geoUserId, mark: { $gte: minMark } })
+    : 0;
+  return { level: user.level, studyCount };
+}
+
+// Каталог прийомів: що відкрито, що у слотах
+router.get('/techniques', async (req, res) => {
+  try {
+    const progress = await progressOf(req.user);
+    return res.json({
+      catalog: catalogFor(progress),
+      equipped: loadoutOf(req.user),
+      slots: slotsFor(req.user.level),
+      tactics: { labels: TACTIC_LABELS, icons: TACTIC_ICONS, cap: TACTIC_CAP },
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Не вдалося завантажити прийоми' });
+  }
+});
+
+// Вибрати прийоми у слоти (діє з наступного бою)
+router.post('/techniques', async (req, res) => {
+  try {
+    const { equipped } = req.body || {};
+    const progress = await progressOf(req.user);
+    const error = validateLoadout(equipped, progress);
+    if (error) return res.status(400).json({ error });
+    req.user.techniques = equipped;
+    await req.user.save();
+    return res.json({ equipped: loadoutOf(req.user), user: req.user.toSafeJSON() });
+  } catch (err) {
+    return res.status(500).json({ error: 'Не вдалося зберегти прийоми' });
   }
 });
 
@@ -132,6 +181,7 @@ router.post('/battles/start', async (req, res) => {
       playerMaxHp: req.user.maxHp,
       botHp: bot.maxHp,
       botMaxHp: bot.maxHp,
+      playerTechniques: loadoutOf(req.user),
       log: [
         {
           round: 0,
@@ -151,6 +201,7 @@ router.post('/battles/start', async (req, res) => {
 router.post('/battles/:id/turn', async (req, res) => {
   try {
     const { attackZone, blockPair } = req.body;
+    const technique = req.body.technique || null;
     if (!ZONES.includes(attackZone)) {
       return res.status(400).json({ error: 'Оберіть коректну зону удару' });
     }
@@ -168,6 +219,13 @@ router.post('/battles/:id/turn', async (req, res) => {
       return res.status(404).json({ error: 'Активний бій не знайдено' });
     }
 
+    // Бої, розпочаті до появи прийомів, беруть поточні слоти.
+    const allowed = battle.playerTechniques?.length ? battle.playerTechniques : loadoutOf(req.user);
+    const techError = techniqueError(technique, allowed, battle.playerTactics);
+    if (techError) {
+      return res.status(400).json({ error: techError });
+    }
+
     const bot = await Bot.findById(battle.botId);
     const botStats = bot
       ? bot.stats
@@ -175,33 +233,49 @@ router.post('/battles/:id/turn', async (req, res) => {
 
     const playerEffective = req.user.getEffectiveStats();
     const botTurn = chooseBotTurn();
+    const botTechnique = chooseBotTechnique({
+      level: battle.botLevel,
+      tactics: battle.botTactics,
+      effects: battle.botEffects,
+      hp: battle.botHp,
+      maxHp: battle.botMaxHp,
+    });
     battle.round += 1;
 
-    const playerStrike = resolveStrike(
-      req.user.username,
-      playerEffective,
-      battle.botName,
-      botStats,
-      attackZone,
-      botTurn.blockZones
+    const result = resolveRound(
+      {
+        name: req.user.username,
+        stats: playerEffective,
+        hp: battle.playerHp,
+        maxHp: battle.playerMaxHp,
+        attackZone,
+        blockZones: playerBlockZones,
+        technique,
+        tactics: battle.playerTactics,
+        effects: battle.playerEffects,
+      },
+      {
+        name: battle.botName,
+        stats: botStats,
+        hp: battle.botHp,
+        maxHp: battle.botMaxHp,
+        attackZone: botTurn.attackZone,
+        blockZones: botTurn.blockZones,
+        technique: botTechnique,
+        tactics: battle.botTactics,
+        effects: battle.botEffects,
+      }
     );
 
-    const botStrike = resolveStrike(
-      battle.botName,
-      botStats,
-      req.user.username,
-      playerEffective,
-      botTurn.attackZone,
-      playerBlockZones
-    );
-
-    battle.botHp = Math.max(0, battle.botHp - playerStrike.damage);
-    battle.playerHp = Math.max(0, battle.playerHp - botStrike.damage);
-
-    battle.log.push(
-      { round: battle.round, type: playerStrike.type, text: playerStrike.text },
-      { round: battle.round, type: botStrike.type, text: botStrike.text }
-    );
+    const [me, them] = result.sides;
+    battle.playerHp = me.hp;
+    battle.botHp = them.hp;
+    battle.playerTactics = me.tactics;
+    battle.botTactics = them.tactics;
+    battle.playerEffects = me.effects;
+    battle.botEffects = them.effects;
+    if (!battle.playerTechniques?.length) battle.playerTechniques = allowed;
+    result.log.forEach((entry) => battle.log.push({ round: battle.round, ...entry }));
 
     req.user.hp = battle.playerHp;
 

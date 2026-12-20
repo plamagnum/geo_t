@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { DEFAULT_TECHNIQUES, slotsFor } = require('../services/techniques');
 
 const statsSchema = new mongoose.Schema(
   {
@@ -61,6 +62,8 @@ const userSchema = new mongoose.Schema(
       type: equipmentSchema,
       default: () => ({ weapon: null, armor: null, helmet: null, ring: null }),
     },
+    // Прийоми у слотах (ключі з services/techniques.js); кількість слотів залежить від рівня.
+    techniques: { type: [String], default: () => [...DEFAULT_TECHNIQUES] },
     // Остання активність (services/events.js). IP і браузер стираються через LOG_RETENTION_DAYS.
     lastSeenAt: { type: Date, default: null },
     lastIp: { type: String, default: '' },
@@ -166,6 +169,8 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     equipment: this.equipment || { weapon: null, armor: null, helmet: null, ring: null },
     hp: this.hp,
     maxHp: this.maxHp,
+    techniques: this.techniques || [],
+    techniqueSlots: slotsFor(this.level),
     createdAt: this.createdAt,
   };
 };

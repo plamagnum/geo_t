@@ -20,7 +20,17 @@ const state = {
   quiz: null,
   quizResult: null,
   quizAnswer: null,
+  // Прийоми: каталог (key → опис), вибір у слоти, вибраний на поточний хід.
+  tech: null,
+  techDraft: null,
+  battleTechnique: null,
+  pvpTechnique: null,
+  pvpTechRound: null,
 };
+
+const TACTIC_KEYS = ['hit', 'crit', 'block', 'dodge', 'wound'];
+const TACTIC_ICONS = { hit: '⚔️', crit: '💥', block: '🛡️', dodge: '💨', wound: '🩸' };
+const TACTIC_NAMES = { hit: 'Удари', crit: 'Крити', block: 'Блоки', dodge: 'Ухилення', wound: 'Рани' };
 
 const STAT_LABELS = {
   strength: 'Сила',
@@ -338,6 +348,17 @@ function renderBattle() {
     }
   }
 
+  if (isActive) {
+    const mine = battle.playerTechniques?.length ? battle.playerTechniques : state.user.techniques || [];
+    renderTactics('battle-my-tactics', 'Ваші очки тактик', battle.playerTactics, effectsOf(battle.playerEffects));
+    renderTactics('battle-enemy-tactics', `Очки ${battle.botName}`, battle.botTactics, effectsOf(battle.botEffects));
+    renderTechBar('battle-techniques', mine, battle.playerTactics, state.battleTechnique, (key) => {
+      state.battleTechnique = key;
+      renderBattle();
+    });
+  }
+  ['battle-my-tactics', 'battle-enemy-tactics', 'battle-techniques'].forEach((id) => $(id).classList.toggle('hidden', !isActive));
+
   const logEl = $('combat-log');
   logEl.innerHTML = '';
   [...battle.log].reverse().forEach((entry) => {
@@ -370,8 +391,9 @@ $('btn-turn').addEventListener('click', async () => {
   try {
     const data = await api(`/api/game/battles/${state.activeBattle._id}/turn`, {
       method: 'POST',
-      body: JSON.stringify({ attackZone, blockPair }),
+      body: JSON.stringify({ attackZone, blockPair, technique: state.battleTechnique }),
     });
+    state.battleTechnique = null;
     state.activeBattle = data.battle;
     state.user = data.user;
     renderCharacter();
@@ -399,6 +421,140 @@ $('btn-flee').addEventListener('click', async () => {
 $('btn-back-lobby').addEventListener('click', async () => {
   state.activeBattle = null;
   await loadGameState();
+});
+
+// ==================== TACTICS & TECHNIQUES ====================
+
+function techInfo(key) {
+  return state.tech?.byKey?.[key] || null;
+}
+
+function techName(key) {
+  return techInfo(key)?.name || key;
+}
+
+function costHtml(cost = {}) {
+  return Object.entries(cost)
+    .map(([k, v]) => `<span class="tech-cost" title="${TACTIC_NAMES[k] || k}">${TACTIC_ICONS[k] || k}${v}</span>`)
+    .join(' ');
+}
+
+function canAffordTech(tactics, key) {
+  const info = techInfo(key);
+  if (!info) return false;
+  return Object.entries(info.cost).every(([k, v]) => (tactics?.[k] || 0) >= v);
+}
+
+// Ефекти з документа бою PvE: [{ key, rounds }] → з назвами.
+function effectsOf(effects) {
+  return (effects || []).filter((e) => e.rounds > 0).map((e) => ({ ...e, name: techName(e.key) }));
+}
+
+function renderTactics(id, title, tactics = {}, effects = [], note = '') {
+  const el = $(id);
+  const cap = state.tech?.tactics?.cap || 25;
+  el.innerHTML = `
+    <div class="tactics-title">${escapeHtml(title)}</div>
+    <div class="tactics-row">
+      ${TACTIC_KEYS.map((k) => `
+        <span class="tactic" title="${TACTIC_NAMES[k]} (до ${cap})">${TACTIC_ICONS[k]} <strong>${tactics?.[k] || 0}</strong></span>
+      `).join('')}
+    </div>
+    ${effects.length ? `<div class="tactics-effects">${effects.map((e) => `<span class="badge">${escapeHtml(e.name)}: ${e.rounds} р.</span>`).join(' ')}</div>` : ''}
+    ${note ? `<div class="muted tactics-note">${escapeHtml(note)}</div>` : ''}
+  `;
+}
+
+// Кнопки прийомів у бою: можна вибрати один на хід, повторне натискання знімає вибір.
+function renderTechBar(id, keys, tactics, selected, onSelect) {
+  const el = $(id);
+  if (!keys.length) {
+    el.innerHTML = '<div class="muted">Прийомів у слотах немає — оберіть їх у лобі арени.</div>';
+    return;
+  }
+  el.innerHTML = `
+    <div class="tech-bar-title">Прийом на цей хід ${selected ? `— <strong>${escapeHtml(techName(selected))}</strong>` : '<span class="muted">(не обов\'язково)</span>'}</div>
+    <div class="tech-bar-row">
+      ${keys.map((key) => {
+        const info = techInfo(key);
+        const ok = canAffordTech(tactics, key);
+        return `<button type="button" class="tech-btn${selected === key ? ' selected' : ''}" data-tech="${key}" ${ok ? '' : 'disabled'}
+          title="${escapeHtml(info?.desc || '')}">
+          <span class="tech-name">${escapeHtml(info?.name || key)}</span>
+          <span class="tech-costs">${costHtml(info?.cost)}</span>
+        </button>`;
+      }).join('')}
+    </div>
+  `;
+  el.querySelectorAll('[data-tech]').forEach((btn) => {
+    btn.addEventListener('click', () => onSelect(selected === btn.dataset.tech ? null : btn.dataset.tech));
+  });
+}
+
+async function loadTechniques() {
+  try {
+    const data = await api('/api/game/techniques');
+    data.byKey = Object.fromEntries(data.catalog.map((t) => [t.key, t]));
+    state.tech = data;
+    state.techDraft = [...data.equipped];
+    renderTechCatalog();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function renderTechCatalog() {
+  const t = state.tech;
+  const el = $('tech-catalog');
+  if (!t) return;
+  const draft = state.techDraft || [];
+  $('tech-slots').textContent = `${draft.length} / ${t.slots}`;
+  const changed = draft.join(',') !== t.equipped.join(',');
+  $('btn-tech-save').disabled = !changed;
+  el.innerHTML = t.catalog.map((item) => {
+    const on = draft.includes(item.key);
+    const full = !on && draft.length >= t.slots;
+    const disabled = !item.unlocked || full;
+    const lock = !item.unlocked
+      ? `<div class="tech-lock">🔒 ${escapeHtml(item.reason)}</div>`
+      : item.study ? '<div class="tech-study">📚 За навчання</div>' : '';
+    return `
+      <label class="tech-card${on ? ' on' : ''}${item.unlocked ? '' : ' locked'}">
+        <div class="tech-card-head">
+          <input type="checkbox" data-tech-pick="${item.key}" ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''} />
+          <strong>${escapeHtml(item.name)}</strong>
+          <span class="tech-costs">${costHtml(item.cost)}</span>
+        </div>
+        <div class="tech-desc">${escapeHtml(item.desc)}</div>
+        ${lock}
+      </label>
+    `;
+  }).join('');
+  el.querySelectorAll('[data-tech-pick]').forEach((box) => {
+    box.addEventListener('change', () => {
+      const key = box.dataset.techPick;
+      state.techDraft = box.checked
+        ? [...state.techDraft.filter((k) => k !== key), key]
+        : state.techDraft.filter((k) => k !== key);
+      renderTechCatalog();
+    });
+  });
+}
+
+$('btn-tech-save').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/game/techniques', {
+      method: 'POST',
+      body: JSON.stringify({ equipped: state.techDraft || [] }),
+    });
+    state.user = data.user;
+    state.tech.equipped = data.equipped;
+    state.techDraft = [...data.equipped];
+    renderTechCatalog();
+    showToast('Прийоми збережено. Діють з наступного бою.');
+  } catch (err) {
+    showToast(err.message, true);
+  }
 });
 
 // ==================== SHOP & EQUIPMENT ====================
@@ -645,6 +801,28 @@ function renderPvp() {
         : `Переможець дуелі: ${b.winnerName}!`;
     }
 
+    if (state.pvpTechRound !== b.round) {
+      state.pvpTechRound = b.round;
+      state.pvpTechnique = null;
+    }
+    const showTech = isActive;
+    ['pvp-my-tactics', 'pvp-enemy-tactics'].forEach((id) => $(id).classList.toggle('hidden', !showTech));
+    $('pvp-techniques').classList.toggle('hidden', !showTech || b.myMoveSubmitted);
+    if (showTech) {
+      const enemyName = b.isChallenger ? b.opponentName : b.challengerName;
+      const pending = b.myMoveSubmitted && b.myPendingTechnique
+        ? `Прийом на цей раунд: «${techName(b.myPendingTechnique)}»`
+        : '';
+      renderTactics('pvp-my-tactics', 'Ваші очки тактик', b.myTactics, b.myEffects, pending);
+      renderTactics('pvp-enemy-tactics', `Очки ${enemyName || 'суперника'}`, b.opponentTactics, b.opponentEffects);
+      if (!b.myMoveSubmitted) {
+        renderTechBar('pvp-techniques', b.myTechniques || [], b.myTactics, state.pvpTechnique, (key) => {
+          state.pvpTechnique = key;
+          renderPvp();
+        });
+      }
+    }
+
     const logEl = $('pvp-log');
     logEl.innerHTML = '';
     [...b.log].reverse().forEach((entry) => {
@@ -754,8 +932,9 @@ $('btn-pvp-turn').addEventListener('click', async () => {
   try {
     const res = await api(`/api/pvp/battles/${state.pvpMyBattle.id}/turn`, {
       method: 'POST',
-      body: JSON.stringify({ attackZone, blockPair }),
+      body: JSON.stringify({ attackZone, blockPair, technique: state.pvpTechnique }),
     });
+    state.pvpTechnique = null;
     state.pvpMyBattle = res.battle;
     state.user = res.user;
     renderCharacter();
@@ -1617,6 +1796,7 @@ async function loadGameState() {
   const [botsData, battlesData] = await Promise.all([
     api('/api/game/bots'),
     api('/api/game/battles/state'),
+    loadTechniques(),
   ]);
   state.bots = botsData.bots;
   state.activeBattle = battlesData.activeBattle;

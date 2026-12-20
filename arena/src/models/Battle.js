@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { tacticsSchema, effectSchema } = require('./combatParts');
 
 const logEntrySchema = new mongoose.Schema(
   {
@@ -6,7 +7,7 @@ const logEntrySchema = new mongoose.Schema(
     text: { type: String, required: true },
     type: {
       type: String,
-      enum: ['hit', 'crit', 'block', 'dodge', 'system'],
+      enum: ['hit', 'crit', 'block', 'dodge', 'technique', 'system'],
       default: 'system',
     },
   },
@@ -41,6 +42,12 @@ const battleSchema = new mongoose.Schema(
     botHp: { type: Number, required: true },
     botMaxHp: { type: Number, required: true },
     log: { type: [logEntrySchema], default: [] },
+    // Прийоми гравця на цей бій (знімок слотів на старті), очки тактик і ефекти обох сторін.
+    playerTechniques: { type: [String], default: [] },
+    playerTactics: { type: tacticsSchema, default: () => ({}) },
+    botTactics: { type: tacticsSchema, default: () => ({}) },
+    playerEffects: { type: [effectSchema], default: [] },
+    botEffects: { type: [effectSchema], default: [] },
     // Гравець здався (status — lost).
     fled: { type: Boolean, default: false },
     reward: {

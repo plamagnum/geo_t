@@ -4,7 +4,8 @@
   "description": "Браузерна RPG-гра у стилі Combats (Node.js + MongoDB + Mongo Express + Docker Compose)",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

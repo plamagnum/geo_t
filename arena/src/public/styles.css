@@ -761,3 +761,81 @@ code {
 .filter-row input, .filter-row select { min-width: 200px; }
 .data-table td.small, .data-table .small { font-size: 12px; }
 #admin-stats-section .filter-row { margin-bottom: 12px; }
+
+/* ===== Тактики і прийоми ===== */
+.tech-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tech-head h3 { margin: 0; display: flex; align-items: center; gap: 8px; }
+.tech-help { margin: 8px 0 12px; font-size: 12px; line-height: 1.5; }
+.tech-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+.tech-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+.tech-card.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold-dark) inset; }
+.tech-card.locked { opacity: 0.55; cursor: default; }
+.tech-card-head { display: flex; align-items: center; gap: 8px; }
+.tech-card-head strong { flex: 1; color: var(--gold); }
+.tech-desc { font-size: 12px; color: var(--text); line-height: 1.4; }
+.tech-lock { font-size: 11px; color: var(--muted); }
+.tech-study { font-size: 11px; color: var(--emerald); }
+.tech-costs { white-space: nowrap; font-size: 12px; }
+.tech-cost { margin-left: 2px; }
+
+.tactics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0;
+}
+.tactics-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.tactics-title { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.tactics-row { display: flex; flex-wrap: wrap; gap: 10px; font-size: 14px; }
+.tactics-effects { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tactics-note { margin-top: 6px; font-size: 12px; }
+
+.tech-bar { margin: 0 0 12px; }
+.tech-bar-title { font-size: 13px; margin-bottom: 6px; }
+.tech-bar-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.tech-btn {
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  cursor: pointer;
+  font: inherit;
+}
+.tech-btn:hover:not(:disabled) { border-color: var(--gold); }
+.tech-btn.selected { border-color: var(--gold); background: rgba(217, 164, 65, 0.18); }
+.tech-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.tech-name { font-weight: 600; }
+.log-technique { color: #93c5fd; font-weight: 600; }
+
+@media (max-width: 640px) {
+  .tactics-grid { grid-template-columns: 1fr; }
+}

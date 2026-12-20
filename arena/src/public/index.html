@@ -137,6 +137,19 @@
             <div id="bots-grid" class="bots-grid"></div>
 
             <div class="history-section">
+              <div class="tech-head">
+                <h3>Прийоми <span id="tech-slots" class="badge badge-gold">0 / 0</span></h3>
+                <button id="btn-tech-save" class="btn btn-primary btn-sm" type="button">Зберегти прийоми</button>
+              </div>
+              <p class="muted tech-help">
+                У бою за влучання, крити, блоки, ухилення й отримані рани набираються очки тактик
+                (⚔️ 💥 🛡️ 💨 🩸, до 25 кожного). Прийом коштує очки — оберіть, які взяти в бій.
+                Слотів більшає з рівнем.
+              </p>
+              <div id="tech-catalog" class="tech-catalog"></div>
+            </div>
+
+            <div class="history-section">
               <h3>Останні PvE бої</h3>
               <div id="battle-history" class="history-list"></div>
             </div>
@@ -173,6 +186,13 @@
                 </div>
               </div>
             </div>
+
+            <div class="tactics-grid">
+              <div id="battle-my-tactics" class="tactics-box"></div>
+              <div id="battle-enemy-tactics" class="tactics-box"></div>
+            </div>
+
+            <div id="battle-techniques" class="tech-bar"></div>
 
             <div id="battle-controls" class="combat-controls">
               <div class="zone-column">
@@ -274,6 +294,13 @@
           </div>
 
           <div id="pvp-status-banner" class="pvp-status-banner"></div>
+
+          <div class="tactics-grid">
+            <div id="pvp-my-tactics" class="tactics-box"></div>
+            <div id="pvp-enemy-tactics" class="tactics-box"></div>
+          </div>
+
+          <div id="pvp-techniques" class="tech-bar"></div>
 
           <div id="pvp-controls" class="combat-controls">
             <div class="zone-column">
