@@ -1,6 +1,6 @@
 const express = require('express');
 const Progress = require('./models/Progress');
-const { LEVELS, byId, publicLevel } = require('./levels');
+const { LEVELS, COURSES, byId, publicLevel } = require('./levels');
 const { requireUser, requireTeacher } = require('./auth');
 const core = require('../public/core');
 
@@ -24,6 +24,7 @@ router.get('/state', async (req, res) => {
     return res.json({
       user: req.user,
       siteUrl: process.env.GEO_SITE_URL || '/',
+      courses: COURSES,
       levels: LEVELS.map((l) => publicLevel(l, { withSolution: teacher })),
       progress: Object.fromEntries(mine.map((p) => [p.levelId, progressView(p)])),
     });
@@ -82,7 +83,8 @@ router.get('/teacher/progress', requireTeacher, async (req, res) => {
     });
     const classes = await Progress.aggregate([{ $group: { _id: { grade: '$grade', classLetter: '$classLetter' } } }, { $sort: { '_id.grade': 1, '_id.classLetter': 1 } }]);
     return res.json({
-      levels: LEVELS.map((l) => ({ id: l.id, title: l.title })),
+      courses: COURSES,
+      levels: LEVELS.map((l) => ({ id: l.id, title: l.title, lang: l.lang })),
       students: [...students.values()],
       classes: classes.map((c) => c._id).filter((c) => c.grade != null),
     });

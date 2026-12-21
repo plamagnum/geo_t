@@ -7,9 +7,17 @@
   const BLANK = '___';
   const MAX_FRAGMENT = 200;
 
+  // Правила для всіх рівнів мови (крім правил самого рівня).
+  const LANG_RULES = {
+    html: [{ pattern: '<\\s*script', flags: 'i', fail: 'У HTML-рівнях скрипти не потрібні — лише теги й стилі.' }],
+    js: [{ pattern: '\\b(?:while|for)\\s*\\(|\\bdo\\s*\\{', fail: 'Цикл у пропуску тут не потрібен.' }],
+  };
+
+  const blanksIn = (code) => code.split(BLANK).length - 1;
+
   // Помилка у фрагментах (до запуску) або null.
   function fragmentError(level, fragments) {
-    const count = level.code.split(BLANK).length - 1;
+    const count = blanksIn(level.code);
     if (!Array.isArray(fragments) || fragments.length !== count) return 'Заповніть усі пропуски.';
     for (let i = 0; i < count; i += 1) {
       const f = String(fragments[i] ?? '');
@@ -19,10 +27,10 @@
     }
     const joined = fragments.join('\n');
     for (const rule of level.require || []) {
-      if (!new RegExp(rule.pattern).test(joined)) return rule.fail;
+      if (!new RegExp(rule.pattern, rule.flags).test(joined)) return rule.fail;
     }
-    for (const rule of level.forbid || []) {
-      if (new RegExp(rule.pattern).test(joined)) return rule.fail;
+    for (const rule of [...(LANG_RULES[level.lang] || []), ...(level.forbid || [])]) {
+      if (new RegExp(rule.pattern, rule.flags).test(joined)) return rule.fail;
     }
     return null;
   }
@@ -58,5 +66,5 @@
     return 1;
   }
 
-  return { BLANK, MAX_FRAGMENT, fragmentError, fillBlanks, codeParts, previewCode, starsFor };
+  return { BLANK, MAX_FRAGMENT, blanksIn, fragmentError, fillBlanks, codeParts, previewCode, starsFor };
 });

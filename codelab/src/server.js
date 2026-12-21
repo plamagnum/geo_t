@@ -41,7 +41,7 @@ app.use(express.static(path.join(__dirname, '../public'), {
 async function start() {
   await mongoose.connect(MONGO_URI);
   console.log('[DB] Підключено до MongoDB');
-  app.listen(PORT, () => console.log(`[SERVER] Python-майстерня на http://localhost:${PORT}`));
+  app.listen(PORT, () => console.log(`[SERVER] Майстерня коду на http://localhost:${PORT}`));
 }
 
 if (require.main === module) {

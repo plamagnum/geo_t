@@ -2,7 +2,7 @@ import { reactive } from "vue";
 import { api } from "./api.js";
 
 export const auth = reactive({ user: null, ready: false });
-// Що ввімкнено на сервері: arena — адреса арени, codelab — Python-майстерні (або null, якщо не підключено).
+// Що ввімкнено на сервері: arena — адреса арени, codelab — майстерні коду (або null, якщо не підключено).
 export const features = reactive({ arena: null, codelab: null });
 export async function loadFeatures() {
   const res = await fetch("/api/config");

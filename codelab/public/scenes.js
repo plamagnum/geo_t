@@ -28,8 +28,9 @@
     const list = isList(vars[cfg.list]) ? vars[cfg.list] : [];
     const { added, removed } = diff(prev?.[cfg.list], list);
     const icon = (name) => cfg.icons?.[name] || '🚃';
+    const cursor = cfg.cursor ? pyIndex(vars[cfg.cursor], list.length) : null;
     const wagons = list.map((w, i) => `
-      <div class="wagon${i === 0 ? ' engine' : ''}${added.has(i) && phase === 'play' ? ' appear' : ''}">
+      <div class="wagon${i === 0 ? ' engine' : ''}${added.has(i) && phase === 'play' ? ' appear' : ''}${i === cursor && phase === 'play' ? ' cursor' : ''}">
         <div class="wagon-icon">${esc(icon(w))}</div>
         <div class="wagon-name">${esc(w)}</div>
         <div class="wagon-index">[${i}]</div>
@@ -127,7 +128,57 @@
       </div>`;
   }
 
-  const SCENES = { train, route, boxes, grid, counter };
+  // Числа стовпчиками (сортування): висота пропорційна значенню, переставлені — підсвічено.
+  function bars(el, level, { vars, prev, phase }) {
+    const cfg = level.scene;
+    const list = isList(vars[cfg.list]) ? vars[cfg.list].filter((x) => typeof x === 'number') : [];
+    const before = isList(prev?.[cfg.list]) ? prev[cfg.list] : null;
+    const max = Math.max(1, ...list);
+    const min = Math.min(...list, max);
+    const h = (v) => 30 + ((v - min) / Math.max(1, max - min)) * 110;
+    const people = ['🧑', '👧', '👦', '👩', '🧒', '👨'];
+    el.innerHTML = `
+      <div class="scene-bars ${phase}">
+        <div class="bars-row">${list.map((v, i) => `
+          <div class="bar-col${before && before[i] !== v ? ' moved' : ''}">
+            <div class="bar-person">${people[(v * 7) % people.length]}</div>
+            <div class="bar" style="height:${h(v).toFixed(0)}px"><b>${esc(v)}</b></div>
+            <div class="wagon-index">[${i}]</div>
+          </div>`).join('') || '<div class="muted">Список порожній</div>'}
+        </div>
+        ${cfg.unit ? `<div class="muted small">зріст, ${esc(cfg.unit)}</div>` : ''}
+        ${phase === 'success' ? '<div class="scene-note ok">Шеренга готова! 🏅</div>' : ''}
+        ${phase === 'fail' ? '<div class="scene-note bad">Учитель: «Ще раз — від найвищого!» 📣</div>' : ''}
+      </div>`;
+  }
+
+  // Контроль квитків: черга, хто зараз біля дверей, і хто вже у вагоні.
+  function gate(el, level, { vars, phase }) {
+    const cfg = level.scene;
+    const queue = isList(vars[cfg.queue]) ? vars[cfg.queue] : [];
+    const allowed = isList(vars[cfg.allowed]) ? vars[cfg.allowed] : null;
+    const current = vars[cfg.current];
+    const at = queue.indexOf(current);
+    const done = phase === 'success' || phase === 'fail';
+    const people = queue.map((name, i) => {
+      const inside = allowed && allowed.includes(name);
+      const checked = done || (at >= 0 && i < at) || inside;
+      const cls = inside ? ' in' : checked && allowed ? ' out' : i === at ? ' here' : '';
+      const mark = inside ? '🎫' : checked && allowed ? '⛔' : i === at ? '🔎' : '🙂';
+      return `<div class="gate-person${cls}"><span>${mark}</span><b>${esc(name)}</b></div>`;
+    }).join('');
+    el.innerHTML = `
+      <div class="scene-gate ${phase}">
+        <div class="gate-queue">${people}</div>
+        <div class="gate-wagon"><span class="gate-door">🚃</span>
+          <div>${allowed ? (allowed.length ? allowed.map((n) => `<span class="pill">${esc(n)}</span>`).join(' ') : '<span class="muted">у вагоні порожньо</span>') : '<span class="muted">посадка ще не почалась</span>'}</div>
+        </div>
+        ${phase === 'success' ? '<div class="scene-note ok">Посадку завершено, потяг рушає! 🚆</div>' : ''}
+        ${phase === 'fail' ? '<div class="scene-note bad">У вагоні не ті пасажири 🤔</div>' : ''}
+      </div>`;
+  }
+
+  const SCENES = { train, route, boxes, grid, counter, bars, gate };
 
   function render(el, level, state) {
     const fn = SCENES[level.scene?.type];

@@ -19,7 +19,7 @@ async function exit() {
       <RouterLink to="/student/code" title="Код для уроку" aria-label="Код для уроку"><Icon name="code" :size="18" /> <span class="nav-label">Код</span></RouterLink>
       <RouterLink to="/student/notes" title="Нотатки" aria-label="Нотатки"><Icon name="note" :size="18" /> <span class="nav-label">Нотатки</span></RouterLink>
       <RouterLink v-if="features.arena" to="/go/arena" title="Арена" aria-label="Арена"><Icon name="sword" :size="18" /> <span class="nav-label">Арена</span></RouterLink>
-      <a v-if="features.codelab" :href="features.codelab" title="Python-майстерня" aria-label="Python-майстерня"><Icon name="code" :size="18" /> <span class="nav-label">Майстерня</span></a>
+      <a v-if="features.codelab" :href="features.codelab" title="Майстерня коду: Python, HTML, JavaScript" aria-label="Майстерня коду"><Icon name="code" :size="18" /> <span class="nav-label">Майстерня</span></a>
       <RouterLink to="/geoquiz" title="Вгадай на карті" aria-label="Вгадай на карті"><Icon name="pin" :size="18" /> <span class="nav-label">Вгадай</span></RouterLink>
       <RouterLink to="/practice" title="Тренування" aria-label="Тренування"><Icon name="map" :size="18" /> <span class="nav-label">Тренування</span></RouterLink>
     </nav>

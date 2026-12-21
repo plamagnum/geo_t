@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Python-майстерня</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐍</text></svg>" />
+  <title>Майстерня коду</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧩</text></svg>" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">🐍 Python-майстерня</div>
+    <div class="brand">🧩 Майстерня коду</div>
     <div class="topbar-right">
       <span id="user-pill" class="pill hidden"></span>
       <button id="btn-teacher" class="btn btn-ghost hidden" type="button">📊 Прогрес учнів</button>
@@ -21,8 +21,8 @@
 
   <main id="screen-login" class="center-box hidden">
     <div class="card">
-      <h1>🐍 Python-майстерня</h1>
-      <p>Вписуйте у програми пропущені частинки коду — і дивіться, як потяги рушають, робот шукає скарб, а вантажівка везе ящики.</p>
+      <h1>🧩 Майстерня коду</h1>
+      <p>Вписуйте у програми пропущені частинки коду — і дивіться, як потяги рушають, робот шукає скарб, а сторінки сайту оживають. Python, HTML і CSS, JavaScript.</p>
       <p class="muted">Щоб зберігати зірки, увійдіть на сайті уроків.</p>
       <a id="login-link" class="btn btn-primary" href="/login?next=/code/">Увійти</a>
     </div>
@@ -34,8 +34,9 @@
         <h2>Рівні</h2>
         <span id="stars-total" class="pill pill-gold">★ 0</span>
       </div>
+      <div id="course-tabs" class="course-tabs" role="tablist" aria-label="Мова"></div>
       <ol id="level-list" class="level-list"></ol>
-      <p class="muted small">Python виконується прямо у вашому браузері.</p>
+      <p id="levels-note" class="muted small">Код виконується прямо у вашому браузері.</p>
     </aside>
 
     <section class="level-panel">
@@ -51,9 +52,9 @@
 
       <div id="scene" class="scene"></div>
 
-      <div class="work">
+      <div id="work" class="work">
         <div class="code-box">
-          <div class="code-title">main.py <span class="muted">— впишіть код у поля</span></div>
+          <div class="code-title"><span id="code-file">main.py</span> <span class="muted">— впишіть код у поля</span></div>
           <pre id="code" class="code"></pre>
           <div class="actions">
             <button id="btn-run" class="btn btn-primary" type="button">▶ Запустити</button>
@@ -64,10 +65,10 @@
           </div>
           <div id="python-status" class="muted small"></div>
         </div>
-        <div class="side-box">
-          <div class="code-title">Змінні</div>
+        <div id="side-box" class="side-box">
+          <div id="vars-title" class="code-title">Змінні</div>
           <div id="vars" class="vars"></div>
-          <div class="code-title">Вивід</div>
+          <div id="output-title" class="code-title">Вивід</div>
           <pre id="output" class="output"></pre>
         </div>
       </div>
@@ -79,7 +80,8 @@
     <div class="teacher-head">
       <h1>📊 Прогрес учнів</h1>
       <div class="teacher-tools">
-        <select id="teacher-class"></select>
+        <select id="teacher-course" aria-label="Курс"></select>
+        <select id="teacher-class" aria-label="Клас"></select>
         <button id="btn-teacher-back" class="btn btn-ghost" type="button">← До рівнів</button>
       </div>
     </div>
@@ -107,6 +109,7 @@
 
   <script src="pyodide-version.js"></script>
   <script src="core.js"></script>
+  <script src="web.js"></script>
   <script src="scenes.js"></script>
   <script src="app.js"></script>
 </body>

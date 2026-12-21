@@ -29,7 +29,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-1}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
-      # Python-майстерня (сервіс codelab нижче); порожньо — посилання на неї не показуються.
+      # Майстерня коду (сервіс codelab нижче); порожньо — посилання на неї не показуються.
       CODELAB_URL: ${CODELAB_URL-/code/}
       TZ: ${TZ:-Europe/Kyiv}
     volumes:
@@ -47,8 +47,9 @@ services:
     volumes:
       - uploads:/data/uploads
 
-  # Python-майстерня: гра «впиши фрагмент коду» за адресою /code/. Вхід — через сайт (кука сайту),
-  # Python виконується в браузері учня (Pyodide), сервер лише зберігає прогрес у базі «codelab».
+  # Майстерня коду: гра «впиши фрагмент коду» (Python, HTML і CSS, JavaScript) за адресою /code/.
+  # Вхід — через сайт (кука сайту). Код виконується в браузері учня (Python — Pyodide, HTML і JS — у
+  # iframe-пісочниці), сервер лише зберігає прогрес у базі «codelab».
   codelab:
     build: ./codelab
     restart: unless-stopped

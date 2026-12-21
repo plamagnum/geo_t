@@ -26,7 +26,7 @@ export const config = {
   // Порожньо — арену не підключено. ARENA_URL — де її відкривати (за замовчуванням /arena/ на цьому ж домені).
   arenaSecret: env.ARENA_SHARED_SECRET || "",
   arenaUrl: env.ARENA_URL || "/arena/",
-  // Python-майстерня (codelab/): адреса гри; порожньо — посилання на неї не показуються.
+  // Майстерня коду (codelab/): адреса гри; порожньо — посилання на неї не показуються.
   codelabUrl: env.CODELAB_URL || "",
   // Скільки днів зберігати журнал входів і дій з IP-адресами та браузерами (персональні дані — не довше потрібного).
   logRetentionDays: Math.max(1, Number(env.LOG_RETENTION_DAYS || 180))

@@ -4,7 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { LEVELS, blanksIn } = require('../src/levels');
+const { LEVELS: ALL, COURSES, blanksIn } = require('../src/levels');
+
+const LEVELS = ALL.filter((l) => l.lang === 'python');
 const core = require('../public/core');
 
 let runLevel = null;
@@ -26,10 +28,15 @@ function passes(result) {
 }
 
 test('опис рівнів: унікальні id, пропуски збігаються з розв\'язком', () => {
+  assert.equal(LEVELS.length, 11);
+  const courses = new Set(COURSES.map((c) => c.key));
+  ALL.forEach((l) => assert.ok(courses.has(l.lang), `${l.id}: курс ${l.lang}`));
   const ids = new Set();
-  LEVELS.forEach((l) => {
+  ALL.forEach((l) => {
     assert.ok(!ids.has(l.id), `повтор id ${l.id}`);
     ids.add(l.id);
+  });
+  LEVELS.forEach((l) => {
     assert.ok(blanksIn(l.code) >= 1, `${l.id}: немає пропусків`);
     assert.equal(l.solution.length, blanksIn(l.code), `${l.id}: розв'язок`);
     assert.ok(l.checks.length, `${l.id}: немає перевірок`);
@@ -56,6 +63,11 @@ test('інші правильні варіанти теж зараховують
     'boxes-slice': ['2:8:2'],
     'grid-treasure': ['-1', '-1'],
     'count-def': ['k += 1'],
+    'train-insert': ['train[1:1] = ["пошта"]'],
+    'train-pop': ['train.pop(-1)'],
+    'sort-heights': ['heights.sort(); heights.reverse()'],
+    'range-len': ['0, len(train)'],
+    'in-gate': ['passengers.count(name) > 0'],
   };
   for (const level of LEVELS) {
     const fragments = alt[level.id];
@@ -74,8 +86,14 @@ test('помилки учня не зараховуються', async () => {
     'boxes-slice': ['3:7:2'],
     'grid-treasure': ['3', '2'],
     'count-def': ['k = 1'],
+    'train-insert': ['train.insert(2, "пошта")'],
+    'train-pop': ['train[-1]'],
+    'sort-heights': ['heights.sort()'],
+    'range-len': ['len(train) - 1'],
+    'in-gate': ['name in queue'],
   };
   for (const level of LEVELS) {
+    assert.ok(wrong[level.id], `${level.id}: немає хибної відповіді в тесті`);
     const r = run(level, wrong[level.id]);
     assert.ok(!passes(r), `${level.id} не мав пройти`);
   }
@@ -91,6 +109,8 @@ test('правила фрагментів: заборони й обов\'язк�
   assert.match(core.fragmentError(byId['train-append'], ['train = ["локомотив"]']), /заново/);
   assert.match(core.fragmentError(byId['boxes-slice'], ['[3, 5, 7]'.slice(1, -1)]), /зріз/);
   assert.match(core.fragmentError(byId['count-def'], ['k = len(items)']), /len/);
+  assert.match(core.fragmentError(byId['range-len'], ['5']), /len\(\)/);
+  assert.match(core.fragmentError(byId['sort-heights'], ['heights[:] = [165, 158, 152, 148, 140]']), /числа/);
   assert.match(core.fragmentError(byId['grid-treasure'], ['2']), /Заповніть/);
   assert.match(core.fragmentError(byId['grid-treasure'], ['2', ' ']), /Пропуск 2/);
 });
