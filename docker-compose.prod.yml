@@ -31,6 +31,13 @@ services:
     mem_limit: 384m
     logging: *logging
 
+  codelab:
+    image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/codelab:${IMAGE_TAG:-latest}
+    environment:
+      TRUST_PROXY: "2"
+    mem_limit: 192m
+    logging: *logging
+
   frontend:
     image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/frontend:${IMAGE_TAG:-latest}
     # Лише для nginx сервера на цьому ж комп'ютері.

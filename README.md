@@ -154,6 +154,15 @@ docker compose up -d --build
 
 Без файлу `docker-compose.arena.yml` (`docker compose up -d`) запускається лише основний сайт, як і раніше: пункту «Арена» в меню немає. Окремо, без сайту, арену можна запустити з теки `arena/` (див. `arena/README.md`): тоді в ній звичайна реєстрація.
 
+### Python-майстерня
+
+Гра «впиши фрагмент коду»: учень бачить готову програму з пропусками `___`, вписує в них свій код і запускає. Python виконується в браузері (Pyodide), а сцена (потяг, маршрут, ящики, острів зі скарбом, лічильник) крок за кроком показує, що сталося зі змінними. Перевіряє гра не текст, а результат: підходить будь-який правильний фрагмент (`train.append(...)`, `train += [...]`, `train[-3]` тощо).
+
+- **Адреса й вхід.** Відкривається за `/code/` того самого домену (сервіс `codelab` в основному `docker-compose.yml`, проксі в `frontend/nginx.conf`). Окремого пароля немає: майстерня перевіряє куку сайту. У меню учня — пункт «Майстерня», у шапці кабінету вчителя — кнопка `</>`. Щоб сховати посилання, задайте в `.env` порожнє `CODELAB_URL=`.
+- **Прогрес.** Зберігається в базі `codelab`: спроби, зірки (3 — з першої спроби, 2 — до трьох спроб, 1 — далі) і останній вписаний код. Учитель у майстерні бачить таблицю класу й може відкрити розв'язки.
+- **Рівні.** Шість рівнів про списки: `append`, `del`, індекси, зрізи, вкладені списки, функція з циклом. Як додати свій рівень — у [codelab/README.md](codelab/README.md).
+- **Обмеження.** Перевірка відбувається в браузері учня, тож учень, який знає JavaScript, може підробити «розв'язано». Для шкільної гри без оцінок цього досить.
+
 ### На сервері
 
 Як розгорнути сайт на VPS (AlmaLinux, поруч із WordPress): HTTPS, резервні копії, оновлення, перенесення даних з ноутбука — див. [DEPLOY.md](DEPLOY.md).
@@ -180,6 +189,8 @@ cd arena && npm install && PORT=3100 MONGO_URI=mongodb://127.0.0.1:27017/arena J
 ```sh
 cd backend && npm test                  # API (потрібна MongoDB на 127.0.0.1:27017)
 cd parser && python -m pytest tests     # парсер
+cd arena && npm test                    # логіка бою арени
+cd codelab && npm test                  # рівні Python-майстерні (справжній Python через Pyodide)
 ```
 
 ## Формат JSON для імпорту запитань
@@ -284,8 +295,9 @@ tools/build-zones.mjs     генерує zones-data.json із RESOLVE Ecoregions
 tools/build-precip.mjs    генерує precip-data.json із норм опадів GPCC
 tools/icon-grid.py        висоти ICON-EU (GRIB2) → регулярна сітка JSON
 tools/build-ukraine.mjs   генерує ukraine-data.json (рельєф, області, тектоніка)
+codelab/            «Python-майстерня» — гра «впиши фрагмент коду» (Express + MongoDB, Pyodide у браузері)
 arena/              «Арена» — браузерна RPG (Express + MongoDB, vanilla JS), колишній node_combats
-docker-compose.yml  mongo, backend, parser, frontend (nginx), mongo-express
+docker-compose.yml  mongo, backend, parser, codelab, frontend (nginx), mongo-express
 docker-compose.arena.yml  сервіс arena (додається до основного файлу)
 docker-compose.prod.yml   налаштування для сервера (порти лише 127.0.0.1, ліміти пам'яті, образи з ghcr.io)
 deploy/             nginx сервера, резервні копії, відновлення, оновлення (див. DEPLOY.md)

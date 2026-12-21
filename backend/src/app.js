@@ -47,7 +47,7 @@ export function createApp() {
   });
   // Що ввімкнено на сервері (для інтерфейсу).
   app.get("/api/config", (req, res) => {
-    res.json({ arena: arenaEnabled() ? config.arenaUrl : null });
+    res.json({ arena: arenaEnabled() ? config.arenaUrl : null, codelab: config.codelabUrl || null });
   });
   app.use("/api/internal/arena", internalArenaRoutes);
   app.use("/api/arena", arenaRoutes);

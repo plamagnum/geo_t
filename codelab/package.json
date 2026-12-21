@@ -1,0 +1,19 @@
+{
+  "name": "geo-codelab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Python-майстерня: учень вписує фрагмент коду в готову програму, і на екрані виконується дія",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5",
+    "pyodide": "^314.0.8"
+  }
+}

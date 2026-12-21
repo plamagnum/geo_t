@@ -7,6 +7,7 @@
               ├─ шкільний сайт (WordPress) — як і раніше
               └─ mapaznan.com.ua ──► 127.0.0.1:8080 ──► Docker:
                                                       frontend (nginx) ─┬─► backend (API) ──► mongo
+                                                                        ├─► codelab (/code/) ┤
                                                                         ├─► arena (/arena/) ─┘
                                                       parser ──────────────────────────────► mongo
 ```
@@ -78,7 +79,7 @@ chmod 600 .env
 
 ## 4. Образи
 
-**Варіант А — готові образи з GitHub (рекомендовано).** Після кожного `push` у `main` GitHub Actions перевіряє тести й публікує образи в `ghcr.io/plamagnum/geo_t/{backend,frontend,parser,arena}`. Сервер лише завантажує їх, нічого не збираючи.
+**Варіант А — готові образи з GitHub (рекомендовано).** Після кожного `push` у `main` GitHub Actions перевіряє тести й публікує образи в `ghcr.io/plamagnum/geo_t/{backend,frontend,parser,arena,codelab}`. Сервер лише завантажує їх, нічого не збираючи.
 
 - Після першого успішного запуску CI відкрийте на GitHub: профіль → **Packages**. Для кожного з чотирьох пакетів у **Package settings** встановіть **Change visibility → Public**. Код у репозиторії й так відкритий, а сервер зможе завантажувати образи без входу.
 - Якщо пакети мають бути приватними, створіть на GitHub токен (classic) з правом `read:packages` і виконайте на сервері `docker login ghcr.io -u plamagnum`.
@@ -240,7 +241,7 @@ docker stats --no-stream                  # пам'ять і процесор к
 
 ## Ресурси
 
-Обмеження пам'яті задано в `docker-compose.prod.yml`. Разом це приблизно 2,3 ГБ максимум, а в спокої значно менше. Решта лишається WordPress і системі.
+Обмеження пам'яті задано в `docker-compose.prod.yml`. Разом це приблизно 2,5 ГБ максимум, а в спокої значно менше. Решта лишається WordPress і системі.
 
 | Сервіс | Ліміт |
 | --- | --- |
@@ -248,6 +249,7 @@ docker stats --no-stream                  # пам'ять і процесор к
 | backend | 512 МБ |
 | parser | 384 МБ |
 | arena | 256 МБ |
+| codelab | 192 МБ |
 | frontend | 128 МБ |
 
 Журнали контейнерів обмежено: 3 файли по 10 МБ на сервіс.

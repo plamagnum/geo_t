@@ -64,6 +64,7 @@ async function exit() {
     <span class="spacer" />
     <div class="user">
       <RouterLink v-if="features.arena" to="/go/arena" class="btn btn-light btn-sm" title="Арена (адміністрування гри)" aria-label="Арена"><Icon name="sword" :size="16" /></RouterLink>
+      <a v-if="features.codelab" :href="features.codelab" class="btn btn-light btn-sm" title="Python-майстерня (прогрес учнів)" aria-label="Python-майстерня"><Icon name="code" :size="16" /></a>
       <RouterLink to="/practice" class="btn btn-light btn-sm" title="Тренування з контурними картами"><Icon name="map" :size="16" /></RouterLink>
       <RouterLink to="/admin/profile" class="btn btn-light btn-sm"><Icon name="user" :size="16" /><span class="name">{{ auth.user.name }}</span></RouterLink>
       <button class="btn btn-light btn-sm btn-icon" type="button" title="Вийти" aria-label="Вийти" @click="exit"><Icon name="logout" :size="18" /></button>

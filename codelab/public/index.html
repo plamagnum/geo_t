@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Python-майстерня</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐍</text></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🐍 Python-майстерня</div>
+    <div class="topbar-right">
+      <span id="user-pill" class="pill hidden"></span>
+      <button id="btn-teacher" class="btn btn-ghost hidden" type="button">📊 Прогрес учнів</button>
+      <a id="site-link" class="btn btn-ghost" href="/">← На сайт</a>
+    </div>
+  </header>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <main id="screen-login" class="center-box hidden">
+    <div class="card">
+      <h1>🐍 Python-майстерня</h1>
+      <p>Вписуйте у програми пропущені частинки коду — і дивіться, як потяги рушають, робот шукає скарб, а вантажівка везе ящики.</p>
+      <p class="muted">Щоб зберігати зірки, увійдіть на сайті уроків.</p>
+      <a id="login-link" class="btn btn-primary" href="/login?next=/code/">Увійти</a>
+    </div>
+  </main>
+
+  <main id="screen-game" class="layout hidden">
+    <aside class="levels-panel">
+      <div class="levels-head">
+        <h2>Рівні</h2>
+        <span id="stars-total" class="pill pill-gold">★ 0</span>
+      </div>
+      <ol id="level-list" class="level-list"></ol>
+      <p class="muted small">Python виконується прямо у вашому браузері.</p>
+    </aside>
+
+    <section class="level-panel">
+      <div class="level-head">
+        <div>
+          <div id="level-topic" class="topic"></div>
+          <h1 id="level-title"></h1>
+        </div>
+        <div id="level-stars" class="level-stars"></div>
+      </div>
+      <p id="level-story" class="story"></p>
+      <div class="goal"><strong>🎯 Завдання:</strong> <span id="level-goal"></span></div>
+
+      <div id="scene" class="scene"></div>
+
+      <div class="work">
+        <div class="code-box">
+          <div class="code-title">main.py <span class="muted">— впишіть код у поля</span></div>
+          <pre id="code" class="code"></pre>
+          <div class="actions">
+            <button id="btn-run" class="btn btn-primary" type="button">▶ Запустити</button>
+            <button id="btn-hint" class="btn btn-ghost" type="button">💡 Підказка</button>
+            <button id="btn-reset" class="btn btn-ghost" type="button">↺ Спочатку</button>
+            <button id="btn-skip" class="btn btn-ghost hidden" type="button">⏩ Пропустити анімацію</button>
+            <button id="btn-solution" class="btn btn-ghost hidden" type="button">👁 Розв'язок (учитель)</button>
+          </div>
+          <div id="python-status" class="muted small"></div>
+        </div>
+        <div class="side-box">
+          <div class="code-title">Змінні</div>
+          <div id="vars" class="vars"></div>
+          <div class="code-title">Вивід</div>
+          <pre id="output" class="output"></pre>
+        </div>
+      </div>
+      <div id="message" class="message hidden"></div>
+    </section>
+  </main>
+
+  <main id="screen-teacher" class="teacher hidden">
+    <div class="teacher-head">
+      <h1>📊 Прогрес учнів</h1>
+      <div class="teacher-tools">
+        <select id="teacher-class"></select>
+        <button id="btn-teacher-back" class="btn btn-ghost" type="button">← До рівнів</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="progress-table">
+        <thead id="teacher-thead"></thead>
+        <tbody id="teacher-tbody"></tbody>
+      </table>
+    </div>
+    <p class="muted small">★ — розв'язано (3 зірки — з першої спроби, 2 — до трьох спроб); число — скільки спроб без розв'язку. Наведіть на клітинку, щоб побачити останній вписаний код.</p>
+  </main>
+
+  <div id="win" class="win hidden">
+    <div class="win-card">
+      <div class="win-emoji">🎉</div>
+      <h2 id="win-title">Готово!</h2>
+      <div id="win-stars" class="win-stars"></div>
+      <p id="win-text" class="muted"></p>
+      <div class="actions center">
+        <button id="btn-win-stay" class="btn btn-ghost" type="button">Лишитися</button>
+        <button id="btn-win-next" class="btn btn-primary" type="button">Наступний рівень →</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="pyodide-version.js"></script>
+  <script src="core.js"></script>
+  <script src="scenes.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
