@@ -85,7 +85,7 @@ router.get('/teacher/stats', requireTeacher, ah(async (req, res) => {
         const d = decisions.get(a.scene);
         d.total += 1;
         if (a.right) d.right += 1;
-        else d.wrong[a.picked] = (d.wrong[a.picked] || 0) + 1;
+        else d.wrong[a.mistake || a.picked] = (d.wrong[a.mistake || a.picked] || 0) + 1;
       }
     }
     s.plays += 1;

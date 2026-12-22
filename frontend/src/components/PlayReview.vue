@@ -9,7 +9,7 @@ const KINDS = { win: "badge-ok", partial: "badge-wait", lose: "badge-bad" };
     <p class="outcome"><span class="badge" :class="KINDS[play.kind]">{{ play.kind === "win" ? "перемога" : play.kind === "lose" ? "не дійшов до кінця" : "дійшов до кінця" }}</span> <b>{{ play.ending }}</b></p>
     <p v-if="!play.answers?.length" class="muted mb0">Жодного рішення не було.</p>
     <ol v-else class="decisions">
-      <li v-for="a in play.answers" :key="a.scene">
+      <li v-for="(a, i) in play.answers" :key="i">
         <p class="mb0"><b>{{ a.question }}</b></p>
         <p class="mb0" :class="a.right ? 'ok' : 'bad'">{{ a.right ? "✓" : "✗" }} {{ a.picked }}</p>
         <p v-if="!a.right" class="mb0">Правильно: <b>{{ a.correct }}</b></p>

@@ -39,6 +39,7 @@ app.get('/library/:key/:file', (req, res) => {
   if (!game || !/^[\w-]+\.(svg|png|jpg|webp)$/.test(req.params.file)) return res.status(404).end();
   res.set('Cache-Control', 'no-cache');
   res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  if (Object.hasOwn(game.images, req.params.file)) return res.type('svg').send(game.images[req.params.file]);
   return res.sendFile(req.params.file, { root: game.dir }, (err) => { if (err && !res.headersSent) res.status(404).end(); });
 });
 

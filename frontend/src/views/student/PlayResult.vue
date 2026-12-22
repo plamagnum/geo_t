@@ -22,7 +22,7 @@ onMounted(async () => {
   <div v-else-if="!data" class="empty">Завантаження…</div>
   <template v-else>
     <h1>{{ data.title }}</h1>
-    <p>Спроба {{ data.submission.attempt }}, {{ dateTime(data.submission.submittedAt) }}. Правильних рішень: <b>{{ data.submission.score }} з {{ data.submission.maxScore }}</b> <MarkBadge :mark="data.submission.mark" /></p>
+    <p>Спроба {{ data.submission.attempt }}, {{ dateTime(data.submission.submittedAt) }}. Результат: <b>{{ data.submission.score }} з {{ data.submission.maxScore }}</b> <MarkBadge :mark="data.submission.mark" /></p>
     <p v-if="data.submission.comment"><b>Коментар учителя:</b> {{ data.submission.comment }}</p>
     <PlayReview :play="data.play" />
   </template>

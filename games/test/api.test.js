@@ -137,3 +137,23 @@ test('HTML-гра ізольована; дані з відповідями й в
     assert.equal((await fetch(base + path)).status, 404, path);
   }
 });
+
+test('гармата: карту будує сервер, помилки для вчителя рахуються за видом, а не за числами', async () => {
+  const map = await fetch(`${base}/library/cannon-fort/map-yar.svg`);
+  assert.deepEqual([map.status, map.headers.get('content-type').split(';')[0]], [200, 'image/svg+xml']);
+  assert.match(await map.text(), /^<svg/);
+  assert.equal((await fetch(`${base}/library/cannon-sea/world.svg`)).status, 200);
+  for (const file of ['cannon.json', 'constructor.svg', 'map-nema.svg']) assert.equal((await fetch(`${base}/library/cannon-fort/${file}`)).status, 404);
+
+  let run = (await call('ann', '/api/runs', { game: 'cannon-sea' })).body;
+  const act = async (action) => { const r = await call('ann', `/api/runs/${run.id}/act`, { step: run.view.step, action }); if (r.status === 200) run = r.body; return r; };
+  await act({ type: 'next' });
+  const bad = await act({ type: 'fire', lat: 'сто', lon: 5, ns: 'N', ew: 'E' });
+  assert.deepEqual([bad.status, bad.body.error], [400, 'Введіть число: широта']);
+  // Полюс не буває правильною відповіддю: усі постріли мимо, гра доходить до кінця з нулем.
+  while (run.status === 'playing') await act(run.view.phase === 'aim' ? { type: 'fire', lat: 90, lon: 0, ns: 'N', ew: 'E' } : { type: 'next' });
+  assert.deepEqual([run.percent, run.view.ending.kind, run.view.answers.length], [0, 'lose', 11]);
+  const { decisions } = (await call('boss', '/api/teacher/stats?game=cannon-sea')).body;
+  assert.deepEqual(decisions.map((d) => d.total).sort(), [2, 3, 3, 3]);
+  assert.ok(decisions.flatMap((d) => d.wrong).every((w) => !/\d/.test(w.text)));
+});

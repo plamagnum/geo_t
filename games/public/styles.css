@@ -118,6 +118,55 @@ th { background: var(--accent-light); font-size: .875rem; }
   .card { padding: 16px; }
   .topbar { padding: 8px 10px; gap: 8px; }
   .topbar .btn span { display: none; }
+  .tool:last-child span { display: none; }
   .meter-row { font-size: .8125rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ----------------------------------------------------------- Гармата */
+.small { font-size: .875rem; }
+.duel { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.duel-map, .duel-side, .duel-end { display: grid; gap: 12px; }
+.duel-map { position: sticky; top: 68px; }
+.duel-end { margin-top: 16px; }
+.chart-wrap { overflow: auto; max-height: calc(100dvh - 150px); border: 1px solid var(--line); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); }
+.chart { display: block; width: 100%; user-select: none; -webkit-user-select: none; }
+.zoomed .chart { width: 190%; }
+.chart.measuring { cursor: crosshair; touch-action: none; }
+.boom { transform-box: fill-box; transform-origin: center; animation: boom .4s ease-out forwards; }
+@keyframes boom { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .875rem; }
+.grow { flex: 1; }
+.tool { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.tool[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.duel-status { display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); text-align: center; }
+.duel-status small { display: block; color: var(--muted); }
+.duel-status b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aim { display: grid; gap: 12px; padding: 16px; }
+.aim p { margin: 0; }
+.course { font-weight: 600; }
+.aim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.aim-field { display: grid; gap: 4px; font-size: .875rem; font-weight: 600; }
+.aim input { width: 100%; min-height: 46px; padding: 0 12px; border: 1.5px solid #c3cfc7; border-radius: 10px; font: inherit; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.toggle { display: flex; min-height: 46px; border: 1.5px solid #c3cfc7; border-radius: 10px; overflow: hidden; }
+.toggle button { flex: 1; padding: 0 6px; border: 0; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.toggle button + button { border-left: 1px solid var(--line); }
+.toggle button[aria-pressed=true] { background: var(--accent); color: #fff; }
+.toggle button:focus-visible { outline-offset: -3px; }
+.fire { min-height: 50px; font-size: 1.1rem; }
+.btn:disabled { opacity: .6; cursor: default; }
+.howto { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--accent-light); }
+.howto summary { font-weight: 700; cursor: pointer; }
+.howto ul { margin: 8px 0 2px; padding-left: 1.2em; }
+.howto li { margin-bottom: 6px; }
+.briefing { max-width: 760px; margin: 0 auto; }
+.briefing .howto { margin: 4px 0 14px; }
+.profiles { display: grid; gap: 8px; margin-top: 8px; }
+.profiles figure { margin: 0; }
+.profiles svg { display: block; width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+
+@media (max-width: 860px) {
+  .duel { grid-template-columns: minmax(0, 1fr); }
+  .duel-map { position: static; }
+  .chart-wrap { max-height: 78dvh; }
+}

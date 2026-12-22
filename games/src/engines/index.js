@@ -7,7 +7,8 @@
 //  act(data, стан, дія, { random })     → новий стан (помилка з полем status — відповідь учню);
 //  view(data, стан)                     → те, що можна показати учню (без відповідей);
 //  result(data, стан)                   → { percent, right, total, ending, kind, answers };
-//  validate(data)                       → список помилок у даних гри.
+//  validate(data)                       → список помилок у даних гри;
+//  images(data)                         → { 'назва.svg': текст } — малюнки, які рушій будує сам (необов'язково).
 // Стан має поля done (гру закінчено) і step (номер ходу).
-const engines = [require('./quest'), require('./page')];
+const engines = [require('./quest'), require('./cannon'), require('./page')];
 module.exports = Object.fromEntries(engines.map((e) => [e.key, e]));

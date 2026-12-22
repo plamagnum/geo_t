@@ -18,7 +18,8 @@ function loadGame(dir) {
   const raw = fs.readFileSync(path.join(dir, engine.file), 'utf8');
   const data = engine.file.endsWith('.json') ? JSON.parse(raw) : raw;
   errors.push(...engine.validate(data));
-  return { game: { key, dir, info, engine, data }, errors };
+  const images = errors.length || !engine.images ? {} : engine.images(data);
+  return { game: { key, dir, info, engine, data, images }, errors };
 }
 
 function loadLibrary(root = LIBRARY) {
