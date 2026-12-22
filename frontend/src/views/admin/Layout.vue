@@ -36,6 +36,7 @@ const LINKS = [
   { to: "/admin/arena", icon: "sword", label: "Запитання арени", arena: true },
   { to: "/admin/maps", icon: "map", label: "Контурні карти", feature: "maps" },
   { to: "/admin/geoquiz", icon: "pin", label: "Вгадай на карті", feature: "maps" },
+  { href: "/topo/", icon: "contours", label: "Топографічні карти", feature: "maps" },
   { to: "/admin/topics", icon: "folder", label: "Теми" },
   { to: "/admin/subjects", icon: "book", label: "Предмети" },
   { group: "Інструменти" },
@@ -74,6 +75,7 @@ async function exit() {
     <nav class="sidebar" :class="{ open }" aria-label="Адмін-панель">
       <template v-for="(l, i) in links" :key="i">
         <div v-if="l.group" class="group">{{ l.group }}</div>
+        <a v-else-if="l.href" :href="l.href"><Icon :name="l.icon" :size="18" /> {{ l.label }}</a>
         <RouterLink v-else :to="l.to" :class="{ 'router-link-active': l.exact ? route.path === l.to : route.path.startsWith(l.to) }" :exact-active-class="''" active-class="">
           <Icon :name="l.icon" :size="18" /> {{ l.label }}
           <span v-if="l.badge && toCheck" class="count" :title="`На перевірці: ${toCheck}`">{{ toCheck }}</span>

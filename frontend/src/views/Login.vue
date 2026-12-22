@@ -38,6 +38,7 @@ async function submit() {
         <button class="btn btn-primary btn-block" type="submit" :disabled="busy">{{ busy ? "Вхід…" : "Увійти" }}</button>
         <p class="center mb0">Ще немає облікового запису? <RouterLink to="/register">Зареєструватися</RouterLink></p>
         <p class="center small mb0"><RouterLink to="/practice">Потренуватися з контурними картами без входу</RouterLink></p>
+        <p class="center small mb0"><a href="/topo/">Урок «Топографічні карти» без входу</a></p>
       </div>
     </form>
   </div>

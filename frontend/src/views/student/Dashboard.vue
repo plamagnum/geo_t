@@ -107,7 +107,7 @@ function action(a) {
   <div v-if="loading" class="empty">Завантаження…</div>
   <div v-else-if="!filtered.length" class="card empty">
     {{ filter === "todo" ? "Нових завдань немає. Можна потренуватися з контурними картами!" : "Ще немає виконаних завдань." }}
-    <div v-if="filter === 'todo'" class="mt row" style="justify-content: center"><RouterLink class="btn" to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink><RouterLink class="btn" to="/geoquiz"><Icon name="pin" :size="18" /> Вгадай на карті</RouterLink></div>
+    <div v-if="filter === 'todo'" class="mt row" style="justify-content: center"><RouterLink class="btn" to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink><RouterLink class="btn" to="/geoquiz"><Icon name="pin" :size="18" /> Вгадай на карті</RouterLink><a class="btn" href="/topo/"><Icon name="contours" :size="18" /> Топографічні карти</a></div>
   </div>
   <div v-else class="task-list">
     <article v-for="a in filtered" :key="a.id" class="task" :class="[`kind-${a.kind}`, { overdue: isOverdue(a) && state(a) !== 'done' }]">

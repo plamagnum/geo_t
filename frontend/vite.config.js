@@ -8,8 +8,21 @@ const arena = process.env.ARENA_DEV_URL || "http://127.0.0.1:3100";
 // Pyodide лежить у public/pyodide/<версія>/ (див. scripts/copy-pyodide.mjs).
 const pyodideVersion = JSON.parse(readFileSync(new URL("./node_modules/pyodide/package.json", import.meta.url), "utf8")).version;
 
+// У розробці /topo/ відкриває public/topo/index.html, як nginx на сервері.
+const topoIndex = {
+  name: "topo-index",
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (/^\/topo\/?(\?|$)/.test(req.url)) {
+        res.writeHead(302, { Location: "/topo/index.html" });
+        res.end();
+      } else next();
+    });
+  }
+};
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), topoIndex],
   define: { __PYODIDE_URL__: JSON.stringify(`/pyodide/${pyodideVersion}/`) },
   server: {
     host: true,

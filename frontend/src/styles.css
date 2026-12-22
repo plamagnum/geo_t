@@ -321,6 +321,15 @@ table.table { width: 100%; border-collapse: collapse; font-size: .95rem; }
   .sidebar.open { transform: none; }
   .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Дев'ять розділів учня мають уміститися без прокручування: спершу щільніше, далі — самі значки. */
+@media (max-width: 1500px) {
+  .topbar nav { gap: 2px; }
+  .topbar nav a { padding: 0 8px; gap: 5px; font-size: .88rem; }
+}
+@media (max-width: 1300px) {
+  .topbar nav a { padding: 0 10px; }
+  .topbar nav a:not(.router-link-exact-active) .nav-label { display: none; }
+}
 @media (max-width: 640px) {
   .page { width: calc(100% - 20px); margin-top: 12px; }
   .admin-main { padding: 12px 10px 60px; }
@@ -329,7 +338,8 @@ table.table { width: 100%; border-collapse: collapse; font-size: .95rem; }
   .topbar { gap: 8px; padding-left: 10px; padding-right: 10px; }
   .brand span { display: none; }
   .topbar .user .name { display: none; }
-  .topbar nav .nav-label { display: none; }
+  .topbar nav a { padding: 0 8px; }
+  .topbar nav a .nav-label, .topbar nav a.router-link-exact-active .nav-label { display: none; }
   .quiz-head { top: 56px; border-radius: 10px; }
   .modal-backdrop { padding: 0; place-items: end stretch; }
   .modal { width: 100%; max-height: 92vh; border-radius: 16px 16px 0 0; }

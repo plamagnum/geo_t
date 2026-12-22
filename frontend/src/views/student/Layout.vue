@@ -22,6 +22,7 @@ async function exit() {
       <a v-if="features.codelab" :href="features.codelab" title="Майстерня коду: Python, HTML, JavaScript" aria-label="Майстерня коду"><Icon name="code" :size="18" /> <span class="nav-label">Майстерня</span></a>
       <RouterLink to="/geoquiz" title="Вгадай на карті" aria-label="Вгадай на карті"><Icon name="pin" :size="18" /> <span class="nav-label">Вгадай</span></RouterLink>
       <RouterLink to="/practice" title="Тренування" aria-label="Тренування"><Icon name="map" :size="18" /> <span class="nav-label">Тренування</span></RouterLink>
+      <a href="/topo/" title="Топографічні карти: інтерактивний урок" aria-label="Топографічні карти"><Icon name="contours" :size="18" /> <span class="nav-label">Топографія</span></a>
     </nav>
     <div class="user">
       <RouterLink to="/student/profile" class="btn btn-light btn-sm" :title="auth.user.name"><Icon name="user" :size="16" /><span class="name">{{ auth.user.name }} · {{ auth.user.grade }}{{ auth.user.classLetter ? `-${auth.user.classLetter}` : "" }}</span></RouterLink>
