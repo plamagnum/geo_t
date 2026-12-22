@@ -38,6 +38,13 @@ services:
     mem_limit: 192m
     logging: *logging
 
+  games:
+    image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/games:${IMAGE_TAG:-latest}
+    environment:
+      TRUST_PROXY: "2"
+    mem_limit: 192m
+    logging: *logging
+
   frontend:
     image: ${IMAGE_PREFIX:-ghcr.io/plamagnum/geo_t}/frontend:${IMAGE_TAG:-latest}
     # Лише для nginx сервера на цьому ж комп'ютері.

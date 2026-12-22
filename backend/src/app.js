@@ -13,6 +13,7 @@ import geoquizRoutes from "./routes/geoquiz.js";
 import { subjects } from "./services/subjects.js";
 import { arenaRoutes, internalArenaRoutes } from "./routes/arena.js";
 import { arenaEnabled } from "./services/arena.js";
+import { gamesEnabled, syncPlay } from "./services/play.js";
 
 export function createApp() {
   const app = express();
@@ -47,9 +48,13 @@ export function createApp() {
   });
   // Що ввімкнено на сервері (для інтерфейсу).
   app.get("/api/config", (req, res) => {
-    res.json({ arena: arenaEnabled() ? config.arenaUrl : null, codelab: config.codelabUrl || null });
+    res.json({ arena: arenaEnabled() ? config.arenaUrl : null, codelab: config.codelabUrl || null, games: gamesEnabled() ? config.gamesUrl : null });
   });
   app.use("/api/internal/arena", internalArenaRoutes);
+  // Модуль ігор повідомляє про закінчену гру; результат сайт забирає сам (services/play.js).
+  app.post("/api/internal/games/finished", (req, res, next) => {
+    syncPlay(String(req.body?.submission || "")).then((sub) => res.json({ mark: sub.mark })).catch(next);
+  });
   app.use("/api/arena", arenaRoutes);
   app.use("/api/auth", authRoutes);
   app.use("/api/student", requireRole("student"), studentRoutes);

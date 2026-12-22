@@ -28,6 +28,7 @@ const quick = computed(() => [
   { label: "Вхід на сайт", path: "/login" },
   ...schools.value.filter((s) => s.registrationOpen).map((s) => ({ label: schools.value.length > 1 ? `Реєстрація: ${s.name}` : "Реєстрація учнів", path: `/register?code=${encodeURIComponent(s.code)}`, caption: `Реєстрація · ${s.name}` })),
   { label: "Контурні карти", path: "/practice" },
+  { label: "Ігри", path: "/student/games" },
   { label: "Вгадай на карті", path: "/geoquiz" },
   { label: "Топографічні карти", path: "/topo/" },
   ...(features.codelab ? [{ label: "Майстерня коду", path: features.codelab }] : [])

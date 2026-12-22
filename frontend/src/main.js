@@ -8,4 +8,4 @@ import "./styles.css";
 createApp(App).use(router).mount("#app");
 // Назви й кольори предметів; до відповіді сервера діють стандартні.
 loadSubjects().catch(() => {});
-loadFeatures().catch(() => {});
+loadFeatures();

@@ -2,7 +2,8 @@
 import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
-import { notify, notifyError } from "../../store.js";
+import { notify, notifyError, features, loadFeatures } from "../../store.js";
+import { loadGames } from "../../play.js";
 import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadSchools, schools, classLabel, subjectStyle, FINAL_MARKS, FINAL_MARK_SHORT } from "../../lookups.js";
 import { dateTime, toLocalInput } from "../../format.js";
 import { MAPS } from "../../outline/maps.js";
@@ -18,6 +19,10 @@ const filters = reactive({ kind: "", grade: "", school: "" });
 const tests = ref([]);
 const mapWorks = ref([]);
 const geoMaps = ref([]);
+// Ігри модуля games/, які можна видати з оцінкою.
+const playGames = ref([]);
+const PLAY_DEFAULTS = { game: "", attempts: 3, finalMark: "best" };
+const chosenPlay = computed(() => playGames.value.find((g) => g.key === editing.value?.play.game));
 const GEO_LEVELS = { easy: "Легкий (без обмеження життів, можна пропускати)", normal: "Середній (обмежена кількість життів)", hard: "Складний (мало життів, час на хід, без підписів)" };
 const GEO_GROUPS = { continent: "Материки — країни", country: "Країни — області, штати", physical: "Фізична географія" };
 const editing = ref(null);
@@ -31,6 +36,8 @@ async function loadSources() {
   tests.value = t.tests;
   mapWorks.value = m.mapWorks;
   geoMaps.value = g.maps;
+  await loadFeatures();
+  if (features.games) playGames.value = (await loadGames().catch(() => [])).filter((x) => x.graded);
 }
 
 watch(subject, load);
@@ -43,7 +50,7 @@ onMounted(async () => {
   loadSchools().catch(notifyError);
   await Promise.all([load(), loadSources().catch(notifyError)]);
   if (route.query.new) {
-    edit(null, { test: route.query.test, mapWork: route.query.mapWork, geoquiz: route.query.geoquiz });
+    edit(null, { test: route.query.test, mapWork: route.query.mapWork, geoquiz: route.query.geoquiz, play: route.query.play });
     router.replace({ query: {} });
   }
 });
@@ -53,6 +60,7 @@ function edit(a, preset = {}) {
     editing.value = {
       _id: a._id, kind: a.kind, test: a.test?._id || null, mapWork: a.mapWork?._id || null, game: a.game || "", title: a.title, note: a.note,
       geoquiz: a.geoquiz ? { ...a.geoquiz } : { map: "ukraine", difficulty: "normal", attempts: 3, finalMark: "average" },
+      play: a.play ? { game: a.play.game, attempts: a.play.attempts, finalMark: a.play.finalMark } : { ...PLAY_DEFAULTS },
       targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) },
       availableFrom: toLocalInput(a.availableFrom), dueAt: toLocalInput(a.dueAt), allowLate: a.allowLate, active: a.active
     };
@@ -60,8 +68,9 @@ function edit(a, preset = {}) {
     const week = new Date(Date.now() + 7 * 864e5);
     week.setHours(23, 59, 0, 0);
     editing.value = {
-      kind: preset.mapWork ? "map" : preset.geoquiz ? "geoquiz" : "test", test: preset.test || null, mapWork: preset.mapWork || null, game: "", title: "", note: "",
+      kind: preset.mapWork ? "map" : preset.geoquiz ? "geoquiz" : preset.play ? "play" : "test", test: preset.test || null, mapWork: preset.mapWork || null, game: "", title: "", note: "",
       geoquiz: { map: preset.geoquiz || "ukraine", difficulty: "normal", attempts: 3, finalMark: "average" },
+      play: { ...PLAY_DEFAULTS, game: preset.play || "" },
       targets: { classes: [], students: [] }, availableFrom: "", dueAt: toLocalInput(week), allowLate: true, active: true
     };
     const source = preset.test ? tests.value.find((t) => t._id === preset.test) : mapWorks.value.find((m) => m._id === preset.mapWork);
@@ -77,6 +86,7 @@ async function save() {
     const body = {
       ...e,
       geoquiz: e.kind === "geoquiz" ? e.geoquiz : null,
+      play: e.kind === "play" ? e.play : null,
       availableFrom: e.availableFrom ? new Date(e.availableFrom).toISOString() : null,
       dueAt: e.dueAt ? new Date(e.dueAt).toISOString() : null
     };
@@ -94,13 +104,13 @@ async function remove(a) {
 }
 async function toggleActive(a) {
   try {
-    await api.put(`/api/admin/assignments/${a._id}`, { ...a, geoquiz: a.geoquiz || null, test: a.test?._id || null, mapWork: a.mapWork?._id || null, targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) }, active: !a.active });
+    await api.put(`/api/admin/assignments/${a._id}`, { ...a, geoquiz: a.geoquiz || null, play: a.play || null, test: a.test?._id || null, mapWork: a.mapWork?._id || null, targets: { classes: a.targets.classes.filter((c) => c.school).map((c) => ({ school: c.school._id, grade: c.grade, letter: c.letter || "" })), students: a.targets.students.map((s) => s._id) }, active: !a.active });
     await load();
   } catch (e) { notifyError(e); }
 }
 
 const geoTitle = (id) => geoMaps.value.find((m) => m.id === id)?.title || id;
-const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || (a.geoquiz ? geoTitle(a.geoquiz.map) : "") || "—";
+const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || (a.geoquiz ? geoTitle(a.geoquiz.map) : "") || a.play?.title || "—";
 const done = (a) => (a.stats.submitted || 0) + (a.stats.checked || 0) + (a.stats.returned || 0);
 // «Ліцей №3: 7 кл., 8-А; учні: …» (назва школи — лише якщо шкіл кілька).
 const targetLabel = (a) => {
@@ -133,11 +143,12 @@ const targetLabel = (a) => {
       <tbody>
         <tr v-for="a in list" :key="a._id" class="clickable" :style="{ opacity: a.active ? 1 : .55 }" @click="router.push(`/admin/results?assignment=${a._id}`)">
           <td>
-            <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "карта" : a.kind === "geoquiz" ? "вгадай на карті" : a.game ? gameLabel(a.game) : "тест" }}</span>
+            <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "карта" : a.kind === "geoquiz" ? "вгадай на карті" : a.kind === "play" ? `${a.play?.icon || ""} гра` : a.game ? gameLabel(a.game) : "тест" }}</span>
             <span v-if="!subject" class="subject-badge" :style="subjectStyle(a.subject)" :title="SUBJECTS[a.subject]">{{ SUBJECT_SHORT[a.subject] }}</span>
             <b> {{ titleOf(a) }}</b>
             <div v-if="a.kind === 'map'" class="muted small">{{ MAPS[a.mapWork?.baseMap]?.title }}</div>
             <div v-if="a.kind === 'geoquiz'" class="muted small">{{ { easy: "легкий", normal: "середній", hard: "складний" }[a.geoquiz?.difficulty] }} рівень · спроб: {{ a.geoquiz?.attempts }}<template v-if="a.geoquiz?.attempts > 1"> · підсумкова {{ FINAL_MARK_SHORT[a.geoquiz.finalMark || "average"] }}</template></div>
+            <div v-if="a.kind === 'play'" class="muted small">спроб: {{ a.play?.attempts }}<template v-if="a.play?.attempts > 1"> · підсумкова {{ FINAL_MARK_SHORT[a.play.finalMark] }}</template></div>
             <div v-if="!a.active" class="muted small">приховано від учнів</div>
           </td>
           <td data-label="Кому" class="small">{{ targetLabel(a) }}</td>
@@ -156,11 +167,28 @@ const targetLabel = (a) => {
 
   <Modal v-if="editing" :title="editing._id ? 'Редагування завдання' : 'Видати завдання'" wide @close="editing = null">
     <form id="assignment-form" class="stack" @submit.prevent="save">
-      <div v-if="mapsAllowed || editing.kind !== 'test'" class="chips">
+      <div v-if="mapsAllowed || playGames.length || editing.kind !== 'test'" class="chips">
         <button type="button" class="chip" :aria-pressed="editing.kind === 'test'" @click="editing.kind = 'test'"><Icon name="quiz" :size="16" /> Тест</button>
-        <button type="button" class="chip" :aria-pressed="editing.kind === 'map'" @click="editing.kind = 'map'"><Icon name="map" :size="16" /> Контурна карта</button>
-        <button type="button" class="chip" :aria-pressed="editing.kind === 'geoquiz'" @click="editing.kind = 'geoquiz'"><Icon name="pin" :size="16" /> Вгадай на карті</button>
+        <button v-if="mapsAllowed || editing.kind === 'map'" type="button" class="chip" :aria-pressed="editing.kind === 'map'" @click="editing.kind = 'map'"><Icon name="map" :size="16" /> Контурна карта</button>
+        <button v-if="playGames.length || editing.kind === 'play'" type="button" class="chip" :aria-pressed="editing.kind === 'play'" @click="editing.kind = 'play'"><Icon name="dice" :size="16" /> Гра</button>
+        <button v-if="mapsAllowed || editing.kind === 'geoquiz'" type="button" class="chip" :aria-pressed="editing.kind === 'geoquiz'" @click="editing.kind = 'geoquiz'"><Icon name="pin" :size="16" /> Вгадай на карті</button>
       </div>
+      <template v-if="editing.kind === 'play'">
+        <label class="field"><span>Гра</span>
+          <select v-model="editing.play.game" required>
+            <option value="" disabled>Оберіть гру…</option>
+            <option v-for="g in playGames" :key="g.key" :value="g.key">{{ g.icon }} {{ g.title }}{{ g.grades.length ? ` (${g.grades.join(", ")} кл.)` : "" }}</option>
+          </select>
+          <p v-if="chosenPlay" class="hint">{{ chosenPlay.description }}</p>
+        </label>
+        <div class="grid grid-2">
+          <label class="field"><span>Кількість спроб (1–100)</span><input v-model.number="editing.play.attempts" type="number" min="1" max="100" inputmode="numeric"></label>
+          <label v-if="editing.play.attempts > 1" class="field"><span>Підсумкова оцінка</span>
+            <select v-model="editing.play.finalMark"><option v-for="(label, key) in FINAL_MARKS" :key="key" :value="key">{{ label[0].toUpperCase() + label.slice(1) }}</option></select>
+          </label>
+        </div>
+        <p class="hint">Оцінка — за частку правильних рішень (100 % → 12). Після кожного рішення учень бачить пояснення, а числа й напрямки в новій спробі інші.</p>
+      </template>
       <template v-if="editing.kind === 'geoquiz'">
         <label class="field"><span>Карта</span>
           <select v-model="editing.geoquiz.map" required>

@@ -13,7 +13,7 @@ async function loadStudy(user) {
   const progress = await fetchProgress(user.geoUserId);
   const claimed = new Map((await StudyReward.find({ geoUser: user.geoUserId }).lean()).map((r) => [r.assignment, r]));
   const items = progress.results.map((r) => {
-    const reward = rewardFor(r.mark);
+    const reward = rewardFor(r.mark, r.scale);
     const got = claimed.get(String(r.assignment));
     const pending = {
       gold: Math.max(0, reward.gold - (got?.gold || 0)),

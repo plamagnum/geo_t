@@ -9,6 +9,7 @@ import { MAPS } from "../../outline/maps.js";
 import { classLabel, SUBJECTS } from "../../lookups.js";
 import { gameLabel } from "../../games/index.js";
 import OutlineEditor from "../../components/OutlineEditor.vue";
+import PlayReview from "../../components/PlayReview.vue";
 import GeoQuizMap from "../../components/GeoQuizMap.vue";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
@@ -113,7 +114,7 @@ async function remove() {
       </div>
     </div>
     <p class="muted">
-      <b>{{ sub.student?.name }}</b> ({{ classLabel(sub.grade, sub.classLetter) }}<template v-if="sub.schoolName">, {{ sub.schoolName }}</template>, {{ sub.student?.login }}) · {{ SUBJECTS[sub.subject] }}, {{ sub.kind === "map" ? "контурна карта" : sub.kind === "geoquiz" ? "вгадай на карті" : sub.game ? `гра ${gameLabel(sub.game)}` : "тест" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
+      <b>{{ sub.student?.name }}</b> ({{ classLabel(sub.grade, sub.classLetter) }}<template v-if="sub.schoolName">, {{ sub.schoolName }}</template>, {{ sub.student?.login }}) · {{ SUBJECTS[sub.subject] }}, {{ sub.kind === "map" ? "контурна карта" : sub.kind === "geoquiz" ? "вгадай на карті" : sub.kind === "play" ? "гра" : sub.game ? `гра ${gameLabel(sub.game)}` : "тест" }}<template v-if="sub.attempt > 1">, спроба {{ sub.attempt }}</template>
       · здано {{ dateTime(sub.submittedAt) }}<template v-if="sub.assignment?.dueAt"> (термін {{ dateTime(sub.assignment.dueAt) }})</template>
       <template v-if="sub.kind === 'test' && spent !== null"> · витрачено {{ duration(spent) }}</template>
     </p>
@@ -160,6 +161,12 @@ async function remove() {
             </div>
             <GeoQuizMap v-if="geoMap" :map="geoMap" :solved="sub.geoquiz.solved" :labels="sub.geoquiz.labels" :missed="sub.geoquiz.status === 'playing' ? null : sub.geoquiz.missed" disabled />
           </template>
+        </template>
+
+        <!-- Гра з модуля «Ігри» -->
+        <template v-else-if="sub.kind === 'play'">
+          <div v-if="!sub.play" class="alert alert-info">Учень ще грає.</div>
+          <PlayReview v-else :play="sub.play" />
         </template>
 
         <!-- Контурна карта -->

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
+import { forgetPlays } from "../../services/play.js";
 import { Submission, Question, Assignment, Test, MapWork, User, GeoQuizRun } from "../../models/index.js";
 import { MAPS_CONFIG } from "../../services/geoquiz/config.js";
 import { runView } from "../../services/geoquiz/runs.js";
@@ -72,7 +73,7 @@ const row = (s, names = new Map()) => ({
   grade: s.grade,
   classLetter: s.classLetter || "",
   student: s.student ? { id: s.student._id, name: s.student.name, login: s.student.login, grade: s.student.grade, classLetter: s.student.classLetter } : null,
-  assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title || MAPS_CONFIG[s.assignment.geoquiz?.map]?.title, dueAt: s.assignment.dueAt } : null,
+  assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title || MAPS_CONFIG[s.assignment.geoquiz?.map]?.title || s.assignment.play?.title, dueAt: s.assignment.dueAt } : null,
   startedAt: s.startedAt,
   submittedAt: s.submittedAt,
   late: s.late,
@@ -91,7 +92,7 @@ const row = (s, names = new Map()) => ({
 
 const populateList = (query) => query
   .populate("student", "name login grade classLetter")
-  .populate({ path: "assignment", select: "title dueAt test mapWork geoquiz", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
+  .populate({ path: "assignment", select: "title dueAt test mapWork geoquiz play", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
 
 router.get("/", ah(async (req, res) => {
   await finalizeExpired();
@@ -108,7 +109,7 @@ router.get("/", ah(async (req, res) => {
 }));
 
 // Підсумкові оцінки: один рядок на учня й завдання, з усіма спробами.
-const kindLabel = (r) => (r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : r.kind === "geoquiz" ? "вгадай на карті" : "контурна карта");
+const kindLabel = (r) => (r.kind === "test" ? (r.game ? `гра (${r.game})` : "тест") : r.kind === "geoquiz" ? "вгадай на карті" : r.kind === "play" ? "гра" : "контурна карта");
 
 async function finalRows(query) {
   const subs = await populateList(Submission.find(filterFrom(query))).sort({ attempt: 1 }).limit(20000);
@@ -210,6 +211,9 @@ router.get("/:id", ah(async (req, res) => {
     // Хід гри: скільки відгадано з першої спроби, помилки, час і регіони з помилками.
     const run = await GeoQuizRun.findOne({ submission: sub._id });
     result.geoquiz = run ? { ...runView(run), title: MAPS_CONFIG[run.mapId]?.title || run.mapId } : null;
+  } else if (sub.kind === "play") {
+    // Гра модуля «Ігри»: чим закінчилася і всі рішення учня з поясненнями.
+    result.play = sub.play || null;
   } else {
     const assignment = await Assignment.findById(sub.assignment._id).select("mapWork");
     result.mapWork = assignment && await MapWork.findById(assignment.mapWork).lean();
@@ -270,6 +274,7 @@ router.delete("/:id", ah(async (req, res) => {
   if (!sub) throw notFound("Роботу");
   await Promise.all(submissionFiles(sub).map(removeUpload));
   await GeoQuizRun.deleteMany({ submission: sub._id });
+  if (sub.kind === "play") await forgetPlays({ refs: [sub._id] });
   res.json({ ok: true });
 }));
 

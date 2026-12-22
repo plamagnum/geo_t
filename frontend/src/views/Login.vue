@@ -16,7 +16,7 @@ async function submit() {
     const user = await login(form.value.login, form.value.password);
     const next = typeof route.query.next === "string" && route.query.next.startsWith("/") && !route.query.next.startsWith("//") ? route.query.next : null;
     // Окремі застосунки на цьому ж домені (майстерня коду) — повне перезавантаження сторінки.
-    if (next && next.startsWith("/code/")) window.location.assign(next);
+    if (next && /^\/(code|games)\//.test(next)) window.location.assign(next);
     else router.replace(next || (user.role === "admin" ? "/admin" : "/student"));
   } catch (e) {
     error.value = e.message;

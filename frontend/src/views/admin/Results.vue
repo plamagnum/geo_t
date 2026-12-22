@@ -60,10 +60,10 @@ const letters = computed(() => [...new Set(schools.value.filter((x) => !filters.
 const current = computed(() => (view.value === "final" ? finals.value : data.value));
 const pages = computed(() => Math.max(1, Math.ceil(current.value.total / current.value.limit)));
 const finalHint = (r) => `${FINAL_MARKS[r.mode]}${r.mode === "average" && r.final ? ` (${String(r.final.exact).replace(".", ",")})` : ""}${r.final?.pending ? "; є неперевірені спроби" : ""}`;
-const kindOf = (s) => (s.kind === "map" ? "карта" : s.kind === "geoquiz" ? "вгадай на карті" : s.game ? gameLabel(s.game) : "тест");
+const kindOf = (s) => (s.kind === "map" ? "карта" : s.kind === "geoquiz" ? "вгадай на карті" : s.kind === "play" ? "гра" : s.game ? gameLabel(s.game) : "тест");
 const reset = () => Object.keys(filters).forEach((k) => { filters[k] = ""; });
 const exportUrl = computed(() => `/api/admin/submissions/${view.value === "final" ? "finals" : "export"}.csv${api.qs({ ...filters, subject: subject.value })}`);
-const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
+const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || a.play?.title;
 </script>
 
 <template>
@@ -78,7 +78,7 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title;
     <label v-if="letters.length || filters.letter" class="field"><span>Буква</span><select v-model="filters.letter"><option value="">Усі</option><option v-for="l in letters" :key="l" :value="l">{{ l }}</option></select></label>
     <label class="field"><span>Учень</span><select v-model="filters.student"><option value="">Усі учні</option><option v-for="s in studentOptions" :key="s._id" :value="s._id">{{ s.name }} ({{ classLabel(s.grade, s.classLetter) }})</option></select></label>
     <label class="field"><span>Завдання</span><select v-model="filters.assignment"><option value="">Усі</option><option v-for="a in assignments" :key="a._id" :value="a._id">{{ titleOf(a) }}</option></select></label>
-    <label v-if="!subject || hasFeature(subject, 'maps')" class="field"><span>Тип</span><select v-model="filters.kind"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option><option value="geoquiz">Вгадай на карті</option></select></label>
+    <label v-if="!subject || hasFeature(subject, 'maps')" class="field"><span>Тип</span><select v-model="filters.kind"><option value="">Усі</option><option value="test">Тести</option><option value="map">Контурні карти</option><option value="geoquiz">Вгадай на карті</option><option value="play">Ігри</option></select></label>
     <label class="field"><span>Статус</span><select v-model="filters.status"><option value="">Здані</option><option value="submitted">На перевірці</option><option value="checked">Перевірені</option><option value="returned">Повернені</option><option value="in_progress">Виконуються</option></select></label>
     <label class="field"><span>Здано з</span><input v-model="filters.from" type="date"></label>
     <label class="field"><span>по</span><input v-model="filters.to" type="date"></label>

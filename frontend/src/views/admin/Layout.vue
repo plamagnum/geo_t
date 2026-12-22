@@ -33,6 +33,7 @@ const LINKS = [
   { to: "/admin/questions", icon: "quiz", label: "Запитання" },
   { to: "/admin/tests", icon: "list", label: "Тести" },
   { to: "/admin/snippets", icon: "code", label: "Код для уроку" },
+  { to: "/admin/games", icon: "dice", label: "Ігри", games: true },
   { to: "/admin/arena", icon: "sword", label: "Запитання арени", arena: true },
   { to: "/admin/maps", icon: "map", label: "Контурні карти", feature: "maps" },
   { to: "/admin/geoquiz", icon: "pin", label: "Вгадай на карті", feature: "maps" },
@@ -47,7 +48,7 @@ const LINKS = [
 
 // Контурні карти — лише для предметів, де їх увімкнено (розділ «Предмети»).
 // «Запитання арени» — лише коли арену підключено.
-const links = computed(() => LINKS.filter((l) => (!l.feature || !subject.value || hasFeature(subject.value, l.feature)) && (!l.arena || features.arena)));
+const links = computed(() => LINKS.filter((l) => (!l.feature || !subject.value || hasFeature(subject.value, l.feature)) && (!l.arena || features.arena) && (!l.games || features.games)));
 
 async function exit() {
   await logout();

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
 import { Submission } from "../models/index.js";
+import { toMark } from "./scoring.js";
+import { bestPlays, gamesEnabled } from "./play.js";
 
 // Зв'язок з ареною (arena/).
 //  - Вхід: сайт видає короткий квиток (JWT на 60 с, підписаний ARENA_SHARED_SECRET),
@@ -38,7 +40,7 @@ export function isArenaSecret(value) {
 export async function studyProgress(userId) {
   const subs = await Submission.find({ student: userId, status: "checked", mark: { $ne: null } })
     .select("assignment mark kind subject game checkedAt submittedAt")
-    .populate({ path: "assignment", select: "title kind game test mapWork", populate: [{ path: "test", select: "title settings.showResults" }, { path: "mapWork", select: "title" }] })
+    .populate({ path: "assignment", select: "title kind game test mapWork play", populate: [{ path: "test", select: "title settings.showResults" }, { path: "mapWork", select: "title" }] })
     .lean();
   const best = new Map();
   for (const s of subs) {
@@ -50,13 +52,18 @@ export async function studyProgress(userId) {
     if (prev && prev.mark >= s.mark) continue;
     best.set(key, {
       assignment: key,
-      title: a.title || (a.kind === "test" ? a.test?.title : a.mapWork?.title) || "Завдання",
+      title: a.title || (a.kind === "test" ? a.test?.title : a.kind === "play" ? a.play?.title : a.mapWork?.title) || "Завдання",
       kind: a.kind,
       game: a.game || "",
       subject: s.subject,
       mark: s.mark,
       checkedAt: s.checkedAt || s.submittedAt || null
     });
+  }
+  // Вільна гра в модулі «Ігри»: нагорода за найкращий результат, але вдвічі менша, ніж за завдання.
+  const plays = gamesEnabled() ? await bestPlays(String(userId)).catch(() => []) : [];
+  for (const p of plays) {
+    best.set(`play-${p.game}`, { assignment: `play-${p.game}`, title: `Гра «${p.title}» (вільна)`, kind: "play", game: p.game, subject: p.subject, mark: toMark(p.percent), scale: 0.5, checkedAt: p.at });
   }
   return [...best.values()].sort((x, y) => new Date(y.checkedAt || 0) - new Date(x.checkedAt || 0));
 }

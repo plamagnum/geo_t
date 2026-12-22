@@ -12,10 +12,14 @@ import { gameView, answerGame, hintGame, finishGame, GAME_HINTS } from "../servi
 import notesRoutes from "./notes.js";
 import { logActivity, touchClient } from "../services/activity.js";
 import { startRun, runView, getSettings, mapTitle } from "../services/geoquiz/runs.js";
+import { startPlay, syncPlay, runUrl } from "../services/play.js";
 
 const router = Router();
 
 router.use("/notes", notesRoutes);
+
+// Звідки назва завдання: тест, контурна карта, гра або карта вікторини.
+const sourceOf = (a, settings) => (a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : a.kind === "play" ? a.play : { title: mapTitle(settings, a.geoquiz?.map) });
 
 const summary = (sub) => sub && ({
   id: sub._id,
@@ -48,10 +52,10 @@ router.get("/assignments", ah(async (req, res) => {
   res.json({
     now,
     assignments: assignments
-      .filter((a) => (a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : a.geoquiz))
+      .filter((a) => ({ test: a.test, map: a.mapWork, geoquiz: a.geoquiz, play: a.play })[a.kind])
       .map((a) => {
         const list = byAssignment.get(String(a._id)) || [];
-        const source = a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : { title: mapTitle(settings, a.geoquiz.map) };
+        const source = sourceOf(a, settings);
         const hidden = a.kind === "test" && a.test.settings.showResults === "none";
         return {
           id: a._id,
@@ -73,6 +77,7 @@ router.get("/assignments", ah(async (req, res) => {
           } : undefined,
           mapWork: a.kind === "map" ? { title: a.mapWork.title, baseMap: a.mapWork.baseMap } : undefined,
           geoquiz: a.kind === "geoquiz" ? { map: a.geoquiz.map, difficulty: a.geoquiz.difficulty, attempts: a.geoquiz.attempts, finalMark: modeOf(a) } : undefined,
+          play: a.kind === "play" ? { game: a.play.game, icon: a.play.icon, title: a.play.title, attempts: a.play.attempts, finalMark: modeOf(a) } : undefined,
           attempts: list.map((s) => (hidden ? { ...summary(s), mark: null, percent: null } : summary(s))),
           // Підсумкова оцінка за всі спроби (середня, найкраща чи остання — як задав учитель).
           final: hidden ? null : finalMark(list.filter((s) => s.status !== "in_progress"), modeOf(a))
@@ -343,6 +348,44 @@ router.post("/assignments/:id/geoquiz", ah(async (req, res) => {
   res.json({ assignment: { ...meta, used: used + 1 }, run: runView(run) });
 }));
 
+// ------------------------------------------------------ Ігри (модуль games/)
+// Повертає адресу гри. Незавершена спроба продовжується, інакше починається нова.
+router.post("/assignments/:id/play", ah(async (req, res) => {
+  const assignment = await loadVisibleAssignment(req);
+  if (assignment.kind !== "play" || !assignment.play) throw new HttpError(400, "Це завдання не гра");
+  const mine = { assignment: assignment._id, student: req.user._id };
+  const open = await Submission.findOne({ ...mine, status: "in_progress" });
+  if (open) {
+    const run = await startPlay(req.user, assignment.play.game, open);
+    // Гру закінчено, а оцінка ще не дійшла (сайт був недоступний) — забираємо її зараз.
+    if (run.status === "finished") await syncPlay(open._id);
+    await touchClient(open, req);
+    return res.json({ url: runUrl(run.id) });
+  }
+  if (assignment.dueAt && assignment.dueAt < new Date() && !assignment.allowLate) throw new HttpError(403, "Термін здачі минув");
+  const last = await Submission.findOne(mine).sort({ attempt: -1 }).select("attempt");
+  if (await Submission.countDocuments(mine) >= assignment.play.attempts) throw new HttpError(409, "Спроби вичерпано");
+  const sub = await Submission.create({ assignment: assignment._id, kind: "play", ...snapshot(req.user, assignment), attempt: (last?.attempt || 0) + 1 });
+  let run;
+  try {
+    run = await startPlay(req.user, assignment.play.game, sub);
+  } catch (err) {
+    await sub.deleteOne();
+    throw err;
+  }
+  logActivity(req, "play", { assignment, submission: sub, title: assignment.title || assignment.play.title });
+  await touchClient(sub, req);
+  res.json({ url: runUrl(run.id) });
+}));
+
+// Розбір закінченої гри: рішення учня з поясненнями.
+router.get("/plays/:id", ah(async (req, res) => {
+  const sub = await loadOwnSubmission(req);
+  if (sub.kind !== "play" || sub.status === "in_progress") throw notFound("Роботу");
+  const assignment = await Assignment.findById(sub.assignment).select("title play");
+  res.json({ title: assignment?.title || assignment?.play?.title || "Гра", submission: { ...summary(sub), score: sub.score, maxScore: sub.maxScore }, play: sub.play });
+}));
+
 // ------------------------------------------------------------ Мої результати
 router.get("/results", ah(async (req, res) => {
   const subs = await Submission.find({ student: req.user._id, status: { $ne: "in_progress" } })
@@ -357,7 +400,7 @@ router.get("/results", ah(async (req, res) => {
     finals: [...finals.values()].filter((g) => g.final).map((g) => ({ assignment: g.assignment, ...g.final })),
     results: subs.filter((s) => s.assignment).map((s) => {
       const a = s.assignment;
-      const source = a.kind === "test" ? a.test : a.kind === "map" ? a.mapWork : { title: mapTitle(settings, a.geoquiz?.map) };
+      const source = sourceOf(a, settings);
       const hidden = a.kind === "test" && a.test?.settings?.showResults === "none";
       return {
         ...summary(s),

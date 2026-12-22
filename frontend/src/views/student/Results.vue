@@ -37,6 +37,7 @@ const lastAttempt = computed(() => {
 const showFinal = (r) => r.final && r.final.attempts > 1 && lastAttempt.value.has(r.id);
 const open = (r) => {
   if (r.kind === "geoquiz") return; // результат гри — оцінка; розбору немає
+  if (r.kind === "play") return router.push(`/student/play/${r.id}`);
   router.push(r.kind === "test" ? `/student/test/${r.id}` : `/student/map/${r.assignment}`);
 };
 </script>
@@ -52,7 +53,7 @@ const open = (r) => {
       <tbody>
         <tr v-for="r in results" :key="r.id" class="clickable" @click="open(r)">
           <td><span class="subject-badge" :style="subjectStyle(r.subject)">{{ SUBJECTS[r.subject] }}</span> <b>{{ r.title }}</b><div v-if="r.comment" class="muted small">{{ r.comment }}</div></td>
-          <td data-label="Тип">{{ r.kind === "test" ? "Тест" : r.kind === "geoquiz" ? "Вгадай на карті" : "Контурна карта" }}<template v-if="r.attempt > 1"> (спроба {{ r.attempt }})</template></td>
+          <td data-label="Тип">{{ r.kind === "test" ? "Тест" : r.kind === "geoquiz" ? "Вгадай на карті" : r.kind === "play" ? "Гра" : "Контурна карта" }}<template v-if="r.attempt > 1"> (спроба {{ r.attempt }})</template></td>
           <td data-label="Здано" class="nowrap">{{ dateTime(r.submittedAt) }}</td>
           <td data-label="Статус"><StatusBadge :status="r.status" :late="r.late" /></td>
           <td data-label="Оцінка"><MarkBadge :mark="r.mark" /><div v-if="showFinal(r)" class="small nowrap" style="margin-top: 4px">підсумкова <MarkBadge :mark="r.final.mark" /> <span class="muted">{{ FINAL_MARK_SHORT[r.final.mode] }} з {{ r.final.count }}</span></div></td>

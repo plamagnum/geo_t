@@ -192,6 +192,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .task { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); }
 .task.kind-map { border-left-color: var(--info); }
 .task.kind-geoquiz { border-left-color: #d99a1e; }
+.task.kind-play { border-left-color: #b4431a; }
 .task.overdue { border-left-color: var(--bad); }
 .task h3 { margin: 0; }
 .task .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: .88rem; }
@@ -519,3 +520,14 @@ input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospa
   .snippet-qr-code { font-size: 3rem; }
   .snippet-frame { height: 360px; }
 }
+
+/* ------------------------------------------------------------- Ігри */
+.game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.game-card { display: flex; flex-direction: column; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); color: var(--ink); text-decoration: none; }
+a.game-card { transition: border-color .15s, transform .15s; }
+a.game-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.game-icon { font-size: 2rem; line-height: 1.2; }
+.game-card h2 { margin: 6px 0; font-size: 1.15rem; }
+.game-card p { margin: 0 0 10px; }
+.game-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.game-actions { margin-top: auto; padding-top: 10px; }

@@ -10,6 +10,7 @@ export function modeOf(assignment) {
   if (!assignment) return "average";
   if (assignment.kind === "test") return assignment.test?.settings?.finalMark || "average";
   if (assignment.kind === "geoquiz") return assignment.geoquiz?.finalMark || "average";
+  if (assignment.kind === "play") return assignment.play?.finalMark || "best";
   return "last";
 }
 
@@ -58,7 +59,7 @@ export async function finalsFor(subs, { assignments } = {}) {
   let byId = assignments;
   if (!byId) {
     const ids = [...new Set([...groups.values()].map((g) => g.assignment))];
-    const list = await Assignment.find({ _id: { $in: ids } }).select("kind test geoquiz").populate("test", "settings.finalMark");
+    const list = await Assignment.find({ _id: { $in: ids } }).select("kind test geoquiz play").populate("test", "settings.finalMark");
     byId = new Map(list.map((a) => [String(a._id), a]));
   }
   for (const g of groups.values()) {

@@ -59,9 +59,11 @@ const answerQuiz = (geoUserId, questionId, answer) =>
 // Нагорода за оцінку (12-бальна шкала). За оцінки нижче 4 нагороди немає.
 // Для порівняння: перемога над першим ботом дає 40 XP і 25 золота.
 const MIN_MARK = 4;
-function rewardFor(mark) {
+// scale — частка нагороди (сайт надсилає 0,5 за вільні ігри, видані не як завдання).
+function rewardFor(mark, scale = 1) {
   if (!Number.isFinite(mark) || mark < MIN_MARK) return { gold: 0, xp: 0 };
-  return { gold: mark * 5, xp: mark * 10 };
+  const k = scale > 0 && scale <= 1 ? scale : 1;
+  return { gold: Math.round(mark * 5 * k), xp: Math.round(mark * 10 * k) };
 }
 
 module.exports = { ssoEnabled, verifyTicket, fetchProgress, fetchQuiz, answerQuiz, rewardFor, MIN_MARK, LOGIN_URL, SITE_URL };

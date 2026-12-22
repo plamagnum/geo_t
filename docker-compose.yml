@@ -31,6 +31,9 @@ services:
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
       # Майстерня коду (сервіс codelab нижче); порожньо — посилання на неї не показуються.
       CODELAB_URL: ${CODELAB_URL-/code/}
+      # Ігри (сервіс games нижче); порожньо — їх немає ні в меню, ні серед завдань.
+      GAMES_URL: ${GAMES_URL-/games/}
+      GAMES_API_URL: http://games:3001
       TZ: ${TZ:-Europe/Kyiv}
     volumes:
       - uploads:/data/uploads
@@ -65,6 +68,23 @@ services:
       GEO_API_URL: http://backend:3000
       GEO_LOGIN_URL: /login
       GEO_SITE_URL: /
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      TZ: ${TZ:-Europe/Kyiv}
+
+  # Ігри: квести та інші навчальні ігри за адресою /games/. Вхід — через сайт (кука сайту).
+  # Порт 3001 — внутрішній API для backend (видача завдань, результати); назовні він не відкритий.
+  games:
+    build: ./games
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      INTERNAL_PORT: 3001
+      MONGO_URI: mongodb://mongo:27017/games
+      GEO_API_URL: http://backend:3000
       TRUST_PROXY: ${TRUST_PROXY:-1}
       TZ: ${TZ:-Europe/Kyiv}
 

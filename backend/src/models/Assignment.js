@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { hasSubject, defaultSubjectKey } from "../services/subjects.js";
 
 const assignmentSchema = new mongoose.Schema({
-  kind: { type: String, enum: ["test", "map", "geoquiz"], required: true },
+  kind: { type: String, enum: ["test", "map", "geoquiz", "play"], required: true },
   test: { type: mongoose.Schema.Types.ObjectId, ref: "Test", default: null },
   mapWork: { type: mongoose.Schema.Types.ObjectId, ref: "MapWork", default: null },
   // Формат тесту: порожньо — звичайний тест, інакше ключ гри (тека frontend/src/games/<ключ>/).
@@ -15,6 +15,17 @@ const assignmentSchema = new mongoose.Schema({
       attempts: { type: Number, default: 3, min: 1, max: 100 },
       // Підсумкова оцінка за кілька спроб: середня, найкраща чи остання.
       finalMark: { type: String, enum: ["average", "best", "last"], default: "average" }
+    }, { _id: false }),
+    default: undefined
+  },
+  // Гра з модуля «Ігри» (games/): ключ і назва гри; кожна спроба — окрема робота з оцінкою.
+  play: {
+    type: new mongoose.Schema({
+      game: { type: String, required: true, match: /^[a-z0-9_-]{1,40}$/ },
+      title: { type: String, default: "" },
+      icon: { type: String, default: "" },
+      attempts: { type: Number, default: 3, min: 1, max: 100 },
+      finalMark: { type: String, enum: ["average", "best", "last"], default: "best" }
     }, { _id: false }),
     default: undefined
   },

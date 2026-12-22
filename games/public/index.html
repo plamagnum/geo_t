@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Гра</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎲</text></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a id="back" class="btn btn-light" href="/student/games">← <span>Ігри</span></a>
+    <div id="game-title" class="brand"></div>
+    <div id="actions" class="topbar-right"></div>
+  </header>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <main id="root" class="page" aria-live="polite"><p class="muted center">Завантаження…</p></main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

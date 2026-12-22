@@ -7,12 +7,19 @@ import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
 import { GRADES, normalizeLetter } from "../../config.js";
 import { objectId, optionalId, subjectFilter } from "./common.js";
-import { mapSubjectKey } from "../../services/subjects.js";
+import { mapSubjectKey, hasSubject, defaultSubjectKey } from "../../services/subjects.js";
+import { gradedGame, forgetPlays } from "../../services/play.js";
 
 const router = Router();
-const date = z.union([z.coerce.date(), z.literal(""), z.null()]).optional().transform((v) => (v ? v : null));
+// Порожнє — перед coerce: інакше null перетворюється на 01.01.1970 і завдання «без терміну» стає простроченим.
+const date = z.union([z.literal(""), z.null(), z.coerce.date()]).optional().transform((v) => (v ? v : null));
 const schema = z.object({
-  kind: z.enum(["test", "map", "geoquiz"]),
+  kind: z.enum(["test", "map", "geoquiz", "play"]),
+  play: z.object({
+    game: z.string().regex(/^[a-z0-9_-]{1,40}$/, "некоректна гра"),
+    attempts: z.coerce.number().int().min(1).max(100).default(3),
+    finalMark: z.enum(["average", "best", "last"]).default("best")
+  }).nullable().optional(),
   geoquiz: z.object({
     map: z.string().max(40).refine((m) => Boolean(MAPS_CONFIG[m]), "невідома карта"),
     difficulty: z.enum(GEOQUIZ_DIFFICULTIES).default("normal"),
@@ -41,11 +48,12 @@ const schema = z.object({
   if (v.kind === "test" && !v.test) ctx.addIssue({ code: "custom", path: ["test"], message: "оберіть тест" });
   if (v.kind === "map" && !v.mapWork) ctx.addIssue({ code: "custom", path: ["mapWork"], message: "оберіть контурну карту" });
   if (v.kind === "geoquiz" && !v.geoquiz) ctx.addIssue({ code: "custom", path: ["geoquiz"], message: "оберіть карту вікторини" });
+  if (v.kind === "play" && !v.play) ctx.addIssue({ code: "custom", path: ["play"], message: "оберіть гру" });
   if (!v.targets.classes.length && !v.targets.students.length) ctx.addIssue({ code: "custom", path: ["targets"], message: "оберіть класи або учнів" });
   if (v.availableFrom && v.dueAt && v.dueAt < v.availableFrom) ctx.addIssue({ code: "custom", path: ["dueAt"], message: "термін здачі раніше за початок" });
 });
 
-async function prepare(body) {
+async function prepare(body, existing = null) {
   const data = parse(schema, body);
   if (data.kind === "test") {
     const test = await Test.findById(data.test).select("subject");
@@ -57,6 +65,20 @@ async function prepare(body) {
     data.game = "";
     if (!(await MapWork.exists({ _id: data.mapWork }))) throw notFound("Контурну карту");
     data.test = null;
+  } else if (data.kind === "play") {
+    // Назву, значок і предмет запам'ятовуємо: списки завдань не залежать від модуля ігор.
+    // Та сама гра під час редагування (терміни, класи) — теж без звертання до нього.
+    if (existing?.kind === "play" && existing.play.game === data.play.game) {
+      Object.assign(data.play, { title: existing.play.title, icon: existing.play.icon });
+      data.subject = existing.subject;
+    } else {
+      const game = await gradedGame(data.play.game);
+      Object.assign(data.play, { title: game.title, icon: game.icon });
+      data.subject = hasSubject(game.subject) ? game.subject : defaultSubjectKey();
+    }
+    data.game = "";
+    data.test = null;
+    data.mapWork = null;
   } else {
     // «Вгадай на карті» — предмет, у якого ввімкнено контурні карти (географія).
     data.subject = mapSubjectKey();
@@ -65,6 +87,7 @@ async function prepare(body) {
     data.mapWork = null;
   }
   if (data.kind !== "geoquiz") data.geoquiz = undefined;
+  if (data.kind !== "play") data.play = undefined;
   const students = await User.countDocuments({ _id: { $in: data.targets.students }, role: "student" });
   if (students !== data.targets.students.length) throw new HttpError(400, "Серед обраних є неіснуючі учні");
   const schoolIds = [...new Set(data.targets.classes.map((c) => c.school))];
@@ -130,12 +153,13 @@ router.post("/", ah(async (req, res) => {
 }));
 
 router.put("/:id", ah(async (req, res) => {
-  const data = await prepare(req.body);
   const existing = await Assignment.findById(req.params.id);
   if (!existing) throw notFound("Завдання");
+  const data = await prepare(req.body, existing);
+  const playChanged = existing.kind === "play" && (data.kind !== "play" || existing.play?.game !== data.play?.game);
   const geoChanged = existing.kind === "geoquiz" && (data.kind !== "geoquiz" || existing.geoquiz?.map !== data.geoquiz?.map || existing.geoquiz?.difficulty !== data.geoquiz?.difficulty);
-  if (geoChanged || (existing.test && String(existing.test) !== String(data.test)) || (existing.mapWork && String(existing.mapWork) !== String(data.mapWork))) {
-    if (await Submission.exists({ assignment: existing._id })) throw new HttpError(409, "Учні вже почали роботу — тест, карту чи рівень змінити не можна");
+  if (geoChanged || playChanged || (existing.test && String(existing.test) !== String(data.test)) || (existing.mapWork && String(existing.mapWork) !== String(data.mapWork))) {
+    if (await Submission.exists({ assignment: existing._id })) throw new HttpError(409, "Учні вже почали роботу — тест, карту, гру чи рівень змінити не можна");
   }
   existing.set(data);
   await existing.save();
@@ -149,6 +173,7 @@ router.delete("/:id", ah(async (req, res) => {
   await Promise.all(subs.flatMap(submissionFiles).map(removeUpload));
   await Submission.deleteMany({ assignment: assignment._id });
   await GeoQuizRun.deleteMany({ assignment: assignment._id });
+  if (assignment.kind === "play") await forgetPlays({ refs: subs.map((s) => s._id) });
   res.json({ ok: true, removedSubmissions: subs.length });
 }));
 

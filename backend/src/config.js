@@ -28,6 +28,9 @@ export const config = {
   arenaUrl: env.ARENA_URL || "/arena/",
   // Майстерня коду (codelab/): адреса гри; порожньо — посилання на неї не показуються.
   codelabUrl: env.CODELAB_URL || "",
+  // Модуль «Ігри» (games/): адреса для учнів і внутрішній API (окремий порт, назовні не відкритий).
+  gamesUrl: env.GAMES_URL || "",
+  gamesApi: (env.GAMES_API_URL || "").replace(/\/+$/, ""),
   // Скільки днів зберігати журнал входів і дій з IP-адресами та браузерами (персональні дані — не довше потрібного).
   logRetentionDays: Math.max(1, Number(env.LOG_RETENTION_DAYS || 180))
 };

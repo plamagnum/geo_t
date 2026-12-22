@@ -22,7 +22,8 @@ const ACTIONS = {
   map_submit: "здав карту",
   arena: "перейшов в арену",
   snippet: "відкрив код",
-  geoquiz: "вгадай на карті"
+  geoquiz: "вгадай на карті",
+  play: "гра"
 };
 const BAD = new Set(["login_failed"]);
 

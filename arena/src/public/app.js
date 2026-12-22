@@ -1868,7 +1868,7 @@ $('create-item-form').addEventListener('submit', async (e) => {
 
 // ==================== STUDY (нагороди за навчання) ====================
 
-const KIND_LABELS = { test: 'тест', map: 'контурна карта' };
+const KIND_LABELS = { geoquiz: 'вгадай на карті', play: 'гра', test: 'тест', map: 'контурна карта' };
 
 function renderStudy() {
   const data = state.study;

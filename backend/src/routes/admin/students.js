@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { forgetPlays } from "../../services/play.js";
 import { User, Submission, School, Note, ArenaAnswer, Activity, Snippet, GeoQuizRun } from "../../models/index.js";
 import { GRADES, normalizeLetter } from "../../config.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
@@ -101,6 +102,7 @@ router.delete("/:id", ah(async (req, res) => {
   await ArenaAnswer.deleteMany({ student: user._id });
   await Activity.deleteMany({ user: user._id });
   await GeoQuizRun.deleteMany({ user: user._id });
+  await forgetPlays({ user: user._id });
   await Snippet.updateMany({ "targets.students": user._id }, { $pull: { "targets.students": user._id } });
   res.json({ ok: true });
 }));

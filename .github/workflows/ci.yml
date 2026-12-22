@@ -84,9 +84,31 @@ jobs:
       # Рівні Python — справжнім Python (Pyodide у Node).
       - run: npm test
 
+  games:
+    name: Тести ігор
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    defaults:
+      run:
+        working-directory: games
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: games/package-lock.json
+      - run: npm ci
+      # Правила, дані всіх квестів (кожен проходиться сотні разів) і API.
+      - run: npm test
+
   images:
     name: Образ ${{ matrix.service }}
-    needs: [backend, parser, arena, codelab]
+    needs: [backend, parser, arena, codelab, games]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -95,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [backend, frontend, parser, arena, codelab]
+        service: [backend, frontend, parser, arena, codelab, games]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

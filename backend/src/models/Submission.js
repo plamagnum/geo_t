@@ -31,7 +31,7 @@ const clientSchema = new mongoose.Schema({
 
 const submissionSchema = new mongoose.Schema({
   assignment: { type: mongoose.Schema.Types.ObjectId, ref: "Assignment", required: true, index: true },
-  kind: { type: String, enum: ["test", "map", "geoquiz"], required: true, index: true },
+  kind: { type: String, enum: ["test", "map", "geoquiz", "play"], required: true, index: true },
   student: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
   // Знімок даних учня на момент роботи (для фільтрів, навіть якщо учня переведуть).
   school: { type: mongoose.Schema.Types.ObjectId, ref: "School", default: null, index: true },
@@ -61,6 +61,8 @@ const submissionSchema = new mongoose.Schema({
   // Контурна карта
   mapObjects: { type: mongoose.Schema.Types.Mixed, default: undefined },
   mapImage: { type: String, default: "" },
+  // Гра з модуля «Ігри»: { ending, kind, answers } — чим закінчилася і які рішення приймав учень.
+  play: { type: mongoose.Schema.Types.Mixed, default: undefined },
   comment: { type: String, default: "", maxlength: 3000 },
   checkedAt: { type: Date, default: null },
   checkedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },

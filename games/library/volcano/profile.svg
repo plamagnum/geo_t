@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6c9a8"/><stop offset="1" stop-color="#fdeedd"/></linearGradient></defs>
+<rect width="640" height="240" fill="url(#s)"/>
+<circle cx="560" cy="58" r="22" fill="#fff3d6"/>
+<g fill="#9b8a86" opacity=".55"><circle cx="317" cy="26" r="12"/><circle cx="337" cy="17" r="15"/><circle cx="363" cy="12" r="18"/><circle cx="397" cy="10" r="14"/></g>
+<path d="M430 211L540 150L640 190V240H430z" fill="#d8c3a8"/>
+<path d="M51 211L129 159H500L577 211z" fill="#a9b85a"/>
+<path d="M129 159L206 106H422L500 159z" fill="#4f7d46"/>
+<path d="M206 106L253 75H376L422 106z" fill="#9a9464"/>
+<path d="M253 75L307 38H321L376 75z" fill="#4b4342"/>
+<path d="M307 38h14l-4 7h-6z" fill="#e2551f"/>
+<path d="M316 44q10 22 30 40t34 52" fill="none" stroke="#e2551f" stroke-width="4" stroke-linecap="round" opacity=".85"/>
+<path d="M0 211H640V240H0z" fill="#7fb2c9"/><path d="M45 211H640V240H69z" fill="#c9b98a"/>
+<g font-family="system-ui, Segoe UI, Roboto, sans-serif" font-size="11" fill="#5b4a42"><path d="M103 159H129" stroke="#5b4a42" stroke-dasharray="3 3"/><text x="99" y="163" text-anchor="end">1000 м</text><path d="M180 106H206" stroke="#5b4a42" stroke-dasharray="3 3"/><text x="176" y="110" text-anchor="end">2000 м</text><path d="M258 54H284" stroke="#5b4a42" stroke-dasharray="3 3"/><text x="254" y="58" text-anchor="end">3000 м</text></g>
+</svg>

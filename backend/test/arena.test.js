@@ -32,7 +32,7 @@ async function pass(agent, assignment, answer) {
 }
 
 test("арена: квиток для входу, внутрішній API з найкращими оцінками", async () => {
-  assert.deepEqual((await request(app).get("/api/config")).body, { arena: "/arena/", codelab: null });
+  assert.deepEqual((await request(app).get("/api/config")).body, { arena: "/arena/", codelab: null, games: "/games/" });
   assert.equal((await request(app).post("/api/arena/ticket")).status, 401);
 
   const school = String((await defaultSchool())._id);

@@ -53,6 +53,14 @@ export async function migrate() {
     const r = await Test.updateMany({ "settings.maxAttempts": { $lt: 20 } }, { $set: { "settings.maxAttempts": 20 } });
     if (r.modifiedCount) console.log(`Міграція: тестів із 20 спробами — ${r.modifiedCount}`);
   });
+  // Завдання «без терміну» зберігалися з терміном 01.01.1970, а роботи за ними — як здані із запізненням.
+  const epoch = await Assignment.find({ dueAt: new Date(0) }).select("_id");
+  if (epoch.length) {
+    const ids = epoch.map((a) => a._id);
+    await Submission.updateMany({ assignment: { $in: ids }, late: true }, { $set: { late: false } });
+    await Assignment.updateMany({ _id: { $in: ids } }, { $set: { dueAt: null } });
+    console.log(`Міграція: завдань без терміну виправлено — ${ids.length}`);
+  }
 }
 
 // Одноразові міграції: позначка в колекції migrations, тож повторно не виконуються

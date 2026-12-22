@@ -41,6 +41,7 @@ function state(a) {
   if (l.status === "in_progress" || l.status === "returned") return "todo";
   if (a.kind === "test" && a.attempts.length < a.test.maxAttempts) return "retry";
   if (a.kind === "geoquiz" && a.attempts.length < a.geoquiz.attempts) return "retry";
+  if (a.kind === "play" && a.attempts.length < a.play.attempts) return "retry";
   return "done";
 }
 const isOverdue = (a) => a.dueAt && new Date(a.dueAt) < now.value;
@@ -54,6 +55,7 @@ async function open(a) {
   if (a.kind === "map") return router.push(`/student/map/${a.id}`);
   // «Вгадай на карті»: спроби вичерпано — вільна гра на тій самій карті.
   if (a.kind === "geoquiz") return router.push(state(a) === "done" ? `/geoquiz?map=${a.geoquiz.map}&level=${a.geoquiz.difficulty}` : `/geoquiz?a=${a.id}`);
+  if (a.kind === "play") return state(a) === "done" ? router.push(`/student/play/${last(a).id}`) : openPlay(a);
   const l = last(a);
   // Гра: виконана — розбір спроби, інакше — гра (таймера немає, підтвердження не потрібне).
   if (a.game) return router.push(state(a) === "done" && l?.status !== "in_progress" ? `/student/test/${l.id}` : `/student/game/${a.id}`);
@@ -73,6 +75,18 @@ async function open(a) {
   }
 }
 
+// Гра з модуля «Ігри» відкривається на власній сторінці.
+async function openPlay(a) {
+  starting.value = a.id;
+  try {
+    window.location.href = (await api.post(`/api/student/assignments/${a.id}/play`)).url;
+  } catch (e) {
+    notifyError(e);
+    starting.value = "";
+    load();
+  }
+}
+
 function action(a) {
   const s = state(a);
   const l = last(a);
@@ -87,9 +101,10 @@ function action(a) {
     if (s === "new") return "Грати";
     return s === "retry" ? "Грати ще раз" : "Потренуватися";
   }
+  const game = a.game || a.kind === "play";
   if (l?.status === "in_progress") return "Продовжити";
-  if (s === "new") return a.game ? "Грати" : "Почати тест";
-  if (s === "retry") return a.game ? "Грати ще раз" : "Пройти ще раз";
+  if (s === "new") return game ? "Грати" : "Почати тест";
+  if (s === "retry") return game ? "Грати ще раз" : "Пройти ще раз";
   return "Результат";
 }
 </script>
@@ -107,12 +122,12 @@ function action(a) {
   <div v-if="loading" class="empty">Завантаження…</div>
   <div v-else-if="!filtered.length" class="card empty">
     {{ filter === "todo" ? "Нових завдань немає. Можна потренуватися з контурними картами!" : "Ще немає виконаних завдань." }}
-    <div v-if="filter === 'todo'" class="mt row" style="justify-content: center"><RouterLink class="btn" to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink><RouterLink class="btn" to="/geoquiz"><Icon name="pin" :size="18" /> Вгадай на карті</RouterLink><a class="btn" href="/topo/"><Icon name="contours" :size="18" /> Топографічні карти</a></div>
+    <div v-if="filter === 'todo'" class="mt row" style="justify-content: center"><RouterLink class="btn" to="/practice"><Icon name="map" :size="18" /> Тренування</RouterLink><RouterLink class="btn" to="/student/games"><Icon name="dice" :size="18" /> Ігри</RouterLink><a class="btn" href="/topo/"><Icon name="contours" :size="18" /> Топографічні карти</a></div>
   </div>
   <div v-else class="task-list">
     <article v-for="a in filtered" :key="a.id" class="task" :class="[`kind-${a.kind}`, { overdue: isOverdue(a) && state(a) !== 'done' }]">
       <div class="row between">
-        <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "Контурна карта" : a.kind === "geoquiz" ? "📍 Вгадай на карті" : a.game ? `Гра ${gameLabel(a.game)}` : "Тест" }}</span>
+        <span class="badge" :class="a.kind === 'test' ? 'badge-ok' : 'badge-progress'">{{ a.kind === "map" ? "Контурна карта" : a.kind === "geoquiz" ? "📍 Вгадай на карті" : a.kind === "play" ? `${a.play.icon} Гра` : a.game ? `Гра ${gameLabel(a.game)}` : "Тест" }}</span>
         <StatusBadge v-if="last(a)" :status="last(a).status" :late="last(a).late" />
       </div>
       <h3><span class="subject-badge" :style="subjectStyle(a.subject)">{{ SUBJECTS[a.subject] }}</span> {{ a.title }}</h3>
@@ -128,6 +143,7 @@ function action(a) {
           <span>рівень: {{ LEVEL_NAMES[a.geoquiz.difficulty] }}</span>
           <span>спроб: {{ a.attempts.length }}/{{ a.geoquiz.attempts }}</span>
         </template>
+        <span v-if="a.kind === 'play'">спроб: {{ a.attempts.length }}/{{ a.play.attempts }}</span>
       </div>
       <p v-if="last(a)?.comment" class="small mb0"><b>Коментар учителя:</b> {{ last(a).comment }}</p>
       <div class="foot">
@@ -138,6 +154,7 @@ function action(a) {
         </span>
         <MarkBadge v-else-if="last(a) && last(a).mark !== null" :mark="last(a).mark" />
         <span class="spacer" />
+        <RouterLink v-if="a.kind === 'play' && state(a) === 'retry'" class="btn" :to="`/student/play/${last(a).id}`">Розбір</RouterLink>
         <button class="btn" :class="{ 'btn-primary': state(a) !== 'done' }" type="button" :disabled="starting === a.id || (isOverdue(a) && !a.allowLate && state(a) === 'new')" @click="open(a)">{{ action(a) }}</button>
       </div>
     </article>
