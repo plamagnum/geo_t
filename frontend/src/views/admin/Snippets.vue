@@ -127,6 +127,7 @@ const accessLabel = (s) => (s.access === "all" ? "усі, хто увійшов"
         <p class="snippet-qr-code">{{ qr.code }}</p>
         <p class="muted mb0">або перейдіть за посиланням</p>
         <p class="snippet-qr-link">{{ snippetUrl(qr.code) }}</p>
+        <RouterLink class="btn mt" :to="{ path: '/admin/qr', query: { url: snippetUrl(qr.code), caption: qr.title } }"><Icon name="qr" :size="18" /> Зберегти QR для друку</RouterLink>
       </div>
     </div>
   </Modal>

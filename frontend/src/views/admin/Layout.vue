@@ -40,6 +40,7 @@ const LINKS = [
   { to: "/admin/topics", icon: "folder", label: "Теми" },
   { to: "/admin/subjects", icon: "book", label: "Предмети" },
   { group: "Інструменти" },
+  { to: "/admin/qr", icon: "qr", label: "QR-коди" },
   { to: "/admin/import", icon: "code", label: "Імпорт JSON" },
   { to: "/admin/parser", icon: "spider", label: "Парсер" }
 ];

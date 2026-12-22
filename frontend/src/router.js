@@ -47,6 +47,7 @@ const routes = [
       { path: "vault", component: () => import("./views/admin/Vault.vue"), meta: { title: "Сейф паролів" } },
       { path: "snippets", component: () => import("./views/admin/Snippets.vue"), meta: { title: "Код для уроку" } },
       { path: "snippets/:id", component: () => import("./views/admin/SnippetEdit.vue"), meta: { title: "Код для уроку" } },
+      { path: "qr", component: () => import("./views/admin/QrCodes.vue"), meta: { title: "QR-коди" } },
       { path: "geoquiz", component: () => import("./views/admin/GeoQuiz.vue"), meta: { title: "Вгадай на карті" } },
       { path: "arena", component: () => import("./views/admin/ArenaQuestions.vue"), meta: { title: "Запитання арени" } },
       { path: "activity", component: () => import("./views/admin/Activity.vue"), meta: { title: "Журнал входів" } },

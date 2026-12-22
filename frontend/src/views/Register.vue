@@ -1,9 +1,10 @@
 <script setup>
 import { ref, onMounted, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { api } from "../api.js";
 import { register } from "../store.js";
 
+const route = useRoute();
 const router = useRouter();
 const form = ref({ name: "", login: "", password: "", password2: "", grade: null, classLetter: "", code: "" });
 const grades = ref([5, 6, 7, 8, 9, 10, 11]);
@@ -13,6 +14,8 @@ const error = ref("");
 const busy = ref(false);
 
 onMounted(async () => {
+  // QR-код учителя: /register?code=K7M2QX — код школи вписується сам.
+  if (typeof route.query.code === "string") form.value.code = route.query.code.slice(0, 20).toUpperCase();
   try {
     const cfg = await api.get("/api/auth/config");
     grades.value = cfg.grades;
