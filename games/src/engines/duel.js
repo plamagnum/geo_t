@@ -20,7 +20,8 @@ const POWDER = { start: 8, max: 12, ruined: 3 };
 const SPEED = { wagon: 500, boat: 400 };
 const MISSED = 2;
 const MODES = ['plain', 'xy', 'polar'];
-const LEVELS = { easy: 650, medium: 280, hard: 110 };
+// Похибка бота в метрах. На рівні training екран ще й показує введені координати лініями на карті.
+const LEVELS = { training: 850, easy: 650, medium: 280, hard: 110 };
 const STATIC = ['hq', 'bat1', 'bat2', 'depot', 'granary', 'forge', 'tower'];
 const KINDS = [...STATIC, 'wagon', 'boat'];
 const CAMP = ['powder', 'scout', 'repair', 'move'];

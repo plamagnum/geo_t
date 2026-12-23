@@ -10,7 +10,10 @@ const MODES = {
     howto: ['Азимут — кут від напрямку на північ за годинниковою стрілкою. Північ — угорі.', 'Оберіть батарею, увімкніть транспортир і проведіть лінійку від неї через ціль: на шкалі видно азимут.', 'Відстань: сантиметри на лінійці × 250 м. У кожної батареї свої азимут і відстань.'] },
 };
 const PACES = { 60: 'Швидко: 60 с на раунд', 120: 'Звичайно: 2 хв', 180: 'Спокійно: 3 хв' };
-const LEVELS = { easy: 'Легкий', medium: 'Середній', hard: 'Влучний' };
+const LEVELS = { training: 'Тренувальний', easy: 'Легкий', medium: 'Середній', hard: 'Влучний' };
+const LEVEL_ABOUT = { training: 'введені координати видно лініями на карті', easy: 'часто хибить', medium: 'влучає приблизно двічі з трьох', hard: 'рідко хибить' };
+// Кольори ліній для кожної гармати.
+const GUIDE = { bat1: '#7a1fa2', bat2: '#00695c', hq: '#7a1fa2' };
 const CAMP = { scout: '🔭 Розвідка', repair: '🔨 Ремонт', move: '🐎 Перевезти', powder: '🛢 Порох +1' };
 const CAMP_ABOUT = {
   scout: 'Знайти ще один ворожий об’єкт. Без вежі — лише приблизний район.',
@@ -31,7 +34,7 @@ export function start({ root, actions, run, el, api, toast, back }) {
   let deadline = null; // коли (за годинником браузера) вийде час
   let hurried = -1; // раунд, на який уже надіслано наказ «час вийшов»
   let timer = null;
-  const setup = { mode: 'xy', pace: 120, bot: 'medium' };
+  const setup = { mode: 'xy', pace: 120, bot: 'training' };
   let values = {};
   let order = { type: null, target: null, at: null };
   let picked = 'hq';
@@ -166,7 +169,7 @@ export function start({ root, actions, run, el, api, toast, back }) {
         el('h3', {}, 'Як наводити гармати'), radios('mode', Object.fromEntries(Object.entries(MODES).map(([k, x]) => [k, x.name])), (k) => MODES[k].about),
         el('h3', {}, 'Темп'), radios('pace', PACES),
         el('div.row', {}, button('⚔️ Викликати суперника', () => create(null), '.btn-primary')),
-        el('h3', {}, 'Або потренуйтеся з ботом'), radios('bot', LEVELS),
+        el('h3', {}, 'Або потренуйтеся з ботом'), radios('bot', LEVELS, (k) => LEVEL_ABOUT[k]),
         el('div.row', {}, button('🤖 Грати з ботом', () => create(setup.bot)), el('span.muted.small', {}, 'З ботом час не обмежено.'))),
       rules(data),
       data.recent && recent(data.recent)));
@@ -200,6 +203,69 @@ export function start({ root, actions, run, el, api, toast, back }) {
       !m.invited && el('p.code', {}, m.code),
       el('p.muted', {}, `${MODES[m.mode].name} · ${PACES[m.pace].split(': ')[1]} на раунд. Не закривайте сторінку.`),
       el('div.row', {}, button('Скасувати', () => guard(async () => { await api(path(`/${m.id}/cancel`), {}); m = null; await drawLobby(true); })))));
+  }
+
+  // ----------------------------------------------------------- Тренування: введене — лініями на карті
+  const guided = () => m?.bot === 'training' && m.view?.phase === 'battle' && !m.view.ready;
+  const parse = (text) => { const s = String(text ?? '').replace(/[\s°]/g, '').replace(',', '.').replace(/(м|км)$/i, ''); return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+
+  // Число на осі → частка карти. Початок відліку беремо з підписів сітки.
+  function onAxis(v, axis, value) {
+    const marks = v.map.grid.filter((g) => g.axis === axis);
+    const [first, last] = [marks[0], marks.at(-1)];
+    const km = v.mode === 'xy' ? value / 1000 : value;
+    return first.at + ((km - Number(first.label)) / (Number(last.label) - Number(first.label))) * (last.at - first.at);
+  }
+
+  // Що показати для однієї гармати: лінії, точку й пояснення словами.
+  function guide(v, g) {
+    const [a, b] = ['a', 'b'].map((k) => parse(values[g.key]?.[k]));
+    const H = 1 / v.map.aspect;
+    const inside = (t) => t >= 0 && t <= 1;
+    if (v.mode === 'polar') {
+      const out = { ray: null, radius: null, point: null, note: '' };
+      if (a !== null && a <= 360) out.ray = { dx: Math.sin((a * Math.PI) / 180), dy: -Math.cos((a * Math.PI) / 180) };
+      if (b !== null && b > 0) out.radius = b / v.map.metres;
+      if (a !== null && a > 360) out.note = 'Азимут — від 0° до 360°.';
+      else if (b !== null && b < 100) out.note = 'Відстань — у метрах: сантиметри × 250.';
+      else if (out.ray && out.radius) {
+        const p = { x: g.x + out.ray.dx * out.radius, y: g.y + (out.ray.dy * out.radius) / H };
+        if (inside(p.x) && inside(p.y)) out.point = p; else out.note = 'Точка за межами карти.';
+      }
+      return out;
+    }
+    // Прості: спочатку x — праворуч. Топографічні: спочатку X — вгору, на північ.
+    const [east, north] = v.mode === 'plain' ? [a, b] : [b, a];
+    const x = east === null ? null : onAxis(v, 'x', east);
+    const y = north === null ? null : onAxis(v, 'y', north);
+    const names = v.mode === 'plain' ? ['x', 'y'] : ['Y', 'X'];
+    const range = (axis) => v.map.grid.filter((q) => q.axis === axis).map((q) => Number(q.label) * (v.mode === 'xy' ? 1000 : 1));
+    const far = [x !== null && !inside(x) && ['x', names[0]], y !== null && !inside(y) && ['y', names[1]]].filter(Boolean);
+    const note = far.map(([axis, name]) => { const r = range(axis); return `${name} на цій карті — від ${num(Math.min(...r))} до ${num(Math.max(...r))}.`; }).join(' ');
+    return { x: x !== null && inside(x) ? x : null, y: y !== null && inside(y) ? y : null, point: x !== null && y !== null && !far.length ? { x, y } : null, note };
+  }
+  const num = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
+
+  function drawGuides(v, H, px, text) {
+    const parts = [];
+    v.guns.forEach((g) => {
+      const d = guide(v, g);
+      const color = GUIDE[g.key];
+      const line = { stroke: color, 'stroke-width': 2 * px, 'stroke-dasharray': `${7 * px} ${4 * px}`, fill: 'none' };
+      const [gx, gy] = [g.x * W, g.y * H];
+      const tag = (x, y, value, attrs) => text(x, y, value, { fill: color, 'font-size': 12.5 * px, ...attrs });
+      const [a, b] = ['a', 'b'].map((k) => String(values[g.key]?.[k] ?? '').trim());
+      if (d.ray) parts.push(svg('line', { ...line, x1: gx, y1: gy, x2: gx + d.ray.dx * 2 * W, y2: gy + d.ray.dy * 2 * W }));
+      if (d.radius) parts.push(svg('circle', { ...line, cx: gx, cy: gy, r: d.radius * W, 'stroke-opacity': 0.7 }));
+      if (d.x !== null && d.x !== undefined) parts.push(svg('line', { ...line, x1: d.x * W, x2: d.x * W, y1: 0, y2: H }), tag(Math.min(d.x * W + 5 * px, W - 60 * px), H - 10 * px - (g.key === 'bat2' ? 15 * px : 0), `${v.mode === 'plain' ? 'x' : 'Y'} = ${v.mode === 'plain' ? a : b}`));
+      if (d.y !== null && d.y !== undefined) parts.push(svg('line', { ...line, y1: d.y * H, y2: d.y * H, x1: 0, x2: W }), tag((g.key === 'bat2' ? 100 : 6) * px, Math.max(9 * px, d.y * H - 9 * px), `${v.mode === 'plain' ? 'y' : 'X'} = ${v.mode === 'plain' ? b : a}`));
+      if (d.point) {
+        const [x, y] = [d.point.x * W, d.point.y * H];
+        parts.push(svg('circle', { cx: x, cy: y, r: 7 * px, fill: '#fff', 'fill-opacity': 0.6, stroke: color, 'stroke-width': 2.4 * px }), svg('circle', { cx: x, cy: y, r: 2 * px, fill: color }),
+          v.guns.length > 1 && tag(x + 10 * px, y + 12 * px, g.name.split(' ').at(-1), { 'font-size': 14 * px }));
+      }
+    });
+    return svg('g', { class: 'guides', 'clip-path': 'url(#frame)' }, parts);
   }
 
   // ----------------------------------------------------------- Карта
@@ -252,6 +318,7 @@ export function start({ root, actions, run, el, api, toast, back }) {
         parts.push(svg('path', { d: `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`, stroke: f.hit ? '#1e7a3c' : '#1c1c1c', 'stroke-opacity': f.last ? 1 : 0.4, 'stroke-width': 2.2 * px }));
       });
       if (order.type === 'move' && order.at) { const [x, y] = P(order.at); parts.push(svg('circle', { cx: x, cy: y, r: 7 * px, fill: '#1e7a3c', stroke: '#fff', 'stroke-width': 2 * px }), text(x + 12 * px, y, 'сюди', { fill: '#145a2b' })); }
+      if (guided()) parts.push(drawGuides(v, H, px, text));
       if (ruler) parts.push(...rulerLine(v.map, ruler, H, px, text));
       box.replaceChildren(...parts);
       return px;
@@ -329,8 +396,9 @@ export function start({ root, actions, run, el, api, toast, back }) {
     const gunRow = (g) => {
       const input = (key, label) => el('label.aim-field', {}, el('span', {}, label), el('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', maxLength: 9, value: values[g.key]?.[key] ?? '',
         onfocus: () => { if (gunKey !== g.key) { gunKey = g.key; if (v.map.protractor) chart.paint(); } },
-        oninput: (e) => { values[g.key] = { ...values[g.key], [key]: e.target.value }; } }));
-      return el('fieldset.gun', {}, el('legend', {}, `💣 ${g.name}`), el('div.aim-row', {}, input('a', fields[0]), input('b', fields[1])));
+        oninput: (e) => { values[g.key] = { ...values[g.key], [key]: e.target.value }; if (guided()) { chart.paint(); note.textContent = guide(v, g).note; } } }));
+      const note = el('p.guide-note.small', { role: 'status' }, guided() ? guide(v, g).note : '');
+      return el('fieldset.gun', {}, el('legend', {}, `💣 ${g.name}`, guided() && el('i.swatch', { style: `background:${GUIDE[g.key]}` })), el('div.aim-row', {}, input('a', fields[0]), input('b', fields[1])), guided() && note);
     };
     const canRepair = v.mine.filter((o) => o.hp > 0 && o.hp < o.max);
     const canMove = v.mine.filter((o) => o.hp > 0 && !o.fixed);
@@ -338,6 +406,7 @@ export function start({ root, actions, run, el, api, toast, back }) {
     return el('form.card.aim', { onsubmit: (e) => { e.preventDefault(); submit(v); } },
       el('p', {}, '🛢 Порох: ', el('b', {}, `${v.powder.value} з ${v.powder.max}`), ` (+${v.powder.income} за раунд)`),
       loaded < v.guns.length && el('p.note', {}, loaded ? `Пороху вистачить лише на ${loaded} постріл.` : 'Пороху немає: цього раунду стріляти нічим.'),
+      guided() && el('p.muted.small', {}, 'Тренування: вводьте числа й дивіться, де вони на карті.'),
       v.guns.map(gunRow),
       el('fieldset.camp', {}, el('legend', {}, 'Наказ табору (один)'),
         el('div.camp-row', {}, Object.entries(CAMP).map(([type, name]) => el('button.tool', { type: 'button', disabled: Boolean(v.camp[type]), title: v.camp[type] ? `Неможливо: ${v.camp[type]}` : CAMP_ABOUT[type], 'aria-pressed': String(order.type === type), onclick: () => {
@@ -428,7 +497,7 @@ export function start({ root, actions, run, el, api, toast, back }) {
       v.phase !== 'placing' && report(v),
       v.phase === 'battle' && (v.ready ? el('section.card.center', {}, el('p', {}, 'Наказ віддано. Чекаємо на суперника…')) : orderForm(v)),
       v.phase === 'battle' && howto(v, v.round === 1));
-    host.replaceChildren(el('div.duel', {}, el('section.duel-map', {}, toolbar(v), chart.wrap), side), forces(v));
+    host.replaceChildren(el(`div.duel${guided() ? '.guided' : ''}`, {}, el('section.duel-map', {}, toolbar(v), chart.wrap), side), forces(v));
     chart.paint();
     if (focus) host.querySelector('.camp [aria-pressed=true]')?.focus({ preventScroll: true });
     if (moved) { window.scrollTo({ top: 0 }); host.querySelector('h1')?.focus({ preventScroll: true }); }

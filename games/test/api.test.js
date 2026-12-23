@@ -236,8 +236,8 @@ test('дуель: виклик, код, одночасні ходи, час, р�
 });
 
 test('дуель з ботом: бот відповідає одразу, гра доходить до кінця', async () => {
-  let m = (await call('eva', '/api/duels', { game: 'two-forts', mode: 'plain', pace: 60, bot: 'hard' })).body;
-  assert.deepEqual([m.status, m.foe.bot, m.view.foeReady], ['playing', true, true]);
+  let m = (await call('eva', '/api/duels', { game: 'two-forts', mode: 'plain', pace: 60, bot: 'training' })).body;
+  assert.deepEqual([m.status, m.foe.bot, m.bot, m.view.foeReady], ['playing', true, 'training', true]);
   const act = async (action) => { const r = await call('eva', `/api/duels/${m.id}/act`, { round: m.view.round, action }); assert.equal(r.status, 200, JSON.stringify(r.body)); m = r.body; };
   await act({ type: 'ready' });
   for (let i = 0; m.status === 'playing'; i += 1) { assert.ok(i < 20); await act({ type: 'order', shots: [{ gun: m.view.guns[0].key, a: '4,5', b: '2' }].slice(0, m.view.powder.value), camp: null }); }

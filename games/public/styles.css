@@ -250,6 +250,15 @@ th { background: var(--accent-light); font-size: .875rem; }
 .clock.hurry { color: var(--bad); }
 .gun, .camp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .gun legend, .camp legend { padding: 0 0 6px; font-weight: 700; }
+.guide-note { margin: 0; color: var(--bad); }
+.guide-note:empty { display: none; }
+.swatch { display: inline-block; width: 22px; height: 4px; margin-left: 8px; border-radius: 4px; vertical-align: middle; }
+/* На телефоні під час тренування карта лишається перед очима, доки учень вводить числа. */
+@media (max-width: 860px) {
+  .guided .duel-map { display: contents; }
+  .guided .chart-wrap:not(.zoomed) { position: sticky; top: 56px; z-index: 6; }
+  .guided .versus { position: static; }
+}
 .camp-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .camp-row .tool { font-size: .875rem; }
 .tool:disabled { opacity: .45; cursor: default; }
