@@ -170,3 +170,54 @@ th { background: var(--accent-light); font-size: .875rem; }
   .duel-map { position: static; }
   .chart-wrap { max-height: 78dvh; }
 }
+
+/* ------------------------------------------------------------- Термінал */
+.terminal { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.term-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.term-main { position: sticky; top: 72px; display: grid; gap: 10px; }
+.term { display: flex; flex-direction: column; height: min(640px, calc(100dvh - 190px)); min-height: 320px; overflow: hidden; border-radius: var(--radius); background: #0d1420; color: #d5deea; box-shadow: var(--shadow); font: .875rem/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+.term-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: #172133; color: #93a3bb; font-size: .75rem; }
+.term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #3a4a64; }
+.term-bar span { margin-left: 6px; }
+.term-log { flex: 1; overflow-y: auto; padding: 12px 14px 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-log > div { margin-bottom: 8px; }
+.term-log .sys { color: #f0c674; }
+.term-log .err { color: #ff9c8f; }
+.term-log .cmd { color: #fff; }
+.term-log .cmd span, .term-prompt { color: #6fd39a; }
+.term-line { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px 14px; border-top: 1px solid #22304a; }
+.term-prompt { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.term-input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; outline: none; background: none; color: #fff; caret-color: #6fd39a; font: inherit; font-size: 1rem; }
+.term-line:focus-within { box-shadow: inset 0 0 0 2px #6fd39a; border-radius: 0 0 var(--radius) var(--radius); }
+.term-run { min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: #22304a; color: #fff; font: inherit; cursor: pointer; }
+.term-run:hover { background: #2f4164; }
+.term-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 36px; max-width: 100%; padding: 4px 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: .8125rem ui-monospace, Menlo, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.chip:hover { border-color: var(--accent); }
+.chip.file { background: var(--accent-light); }
+.score-row { display: grid; gap: 8px; padding: 12px 16px; }
+.score-row p { margin: 0; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--muted); }
+.steps li { display: flex; align-items: center; gap: 5px; }
+.steps span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #e7ece8; font-size: .75rem; }
+.steps .now { color: var(--ink); font-weight: 700; }
+.steps .now span { background: var(--accent); color: #fff; }
+.steps .done span { background: var(--ok); color: #fff; }
+.task-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.task-card > * { margin: 0; }
+.task-card code, .feedback code { padding: 1px 5px; border-radius: 5px; background: var(--accent-light); font: .9em ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.answer label { font-size: .875rem; font-weight: 600; }
+.answer .row { flex-wrap: nowrap; }
+.answer input { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; border: 1px solid #aebbb2; border-radius: 10px; background: var(--surface); color: var(--ink); font: 1rem ui-monospace, Menlo, Consolas, monospace; }
+.hints { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: #fff6dd; }
+.hints p { margin: 0; }
+.task-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: .875rem; }
+.term-end { display: grid; gap: 14px; }
+@media (max-width: 900px) {
+  .terminal { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .term-main { position: static; }
+  .term { height: 420px; font-size: .8125rem; }
+  .term-run span { display: none; }
+  .steps li:not(.now) { font-size: 0; gap: 0; }
+}

@@ -157,3 +157,12 @@ test('гармата: карту будує сервер, помилки для 
   assert.deepEqual(decisions.map((d) => d.total).sort(), [2, 3, 3, 3]);
   assert.ok(decisions.flatMap((d) => d.wrong).every((w) => !/\d/.test(w.text)));
 });
+
+test('термінал: файл справи не віддається, пароль не потрапляє в базу й відповіді', async () => {
+  assert.equal((await fetch(`${base}/library/hacker/case.json`)).status, 404);
+  const run = (await call('ann', '/api/runs', { game: 'hacker' })).body;
+  const r = await call('ann', `/api/runs/${run.id}/act`, { step: 0, action: { type: 'cmd', line: 'passwd o.koval Taiemnyi-parol-77' } });
+  assert.equal(r.status, 200);
+  assert.ok(!JSON.stringify(r.body).includes('Taiemnyi'));
+  assert.equal((await call('ann', `/api/runs/${run.id}/act`, { step: 1, action: { type: 'cmd', line: { $gt: '' } } })).status, 400);
+});

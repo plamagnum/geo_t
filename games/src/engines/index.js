@@ -10,5 +10,5 @@
 //  validate(data)                       → список помилок у даних гри;
 //  images(data)                         → { 'назва.svg': текст } — малюнки, які рушій будує сам (необов'язково).
 // Стан має поля done (гру закінчено) і step (номер ходу).
-const engines = [require('./quest'), require('./cannon'), require('./page')];
+const engines = [require('./quest'), require('./cannon'), require('./terminal'), require('./page')];
 module.exports = Object.fromEntries(engines.map((e) => [e.key, e]));
