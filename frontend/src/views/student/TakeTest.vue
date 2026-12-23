@@ -10,6 +10,7 @@ import QuestionView from "../../components/QuestionView.vue";
 import { isAnswered, answerOf, needsCheck } from "../../questionTypes.js";
 import { runTests, preloadPython } from "../../python/runner.js";
 import Icon from "../../components/Icon.vue";
+import EarlySubmit from "./EarlySubmit.vue";
 import { vNoCopy } from "../../noCopy.js";
 
 const route = useRoute();
@@ -22,6 +23,7 @@ const current = ref(0);
 const remaining = ref(null);
 const busy = ref(false);
 const dirty = ref(false);
+const early = ref(false); // вікно «Тест ще не закінчено»
 let clockOffset = 0;
 let ticker = 0;
 let saveTimer = 0;
@@ -42,6 +44,7 @@ function apply(data) {
   if (perQuestion.value) current.value = 0;
   else current.value = Math.min(current.value, Math.max(0, data.attempt.questions.length - 1));
   dirty.value = false;
+  if (data.attempt.status !== "in_progress") early.value = false;
   if (data.attempt.status === "in_progress" && data.attempt.questions.some((q) => q.type === "program")) preloadPython().catch(() => {});
   tick();
 }
@@ -164,9 +167,11 @@ async function save() {
   }
 }
 
+// Відповідей менше ніж на половину запитань — окреме вікно: таку здачу треба підтвердити словом.
 async function submit(auto = false) {
   if (!auto) {
     const left = questions.value.length - answeredCount.value;
+    if (answeredCount.value * 2 < questions.value.length) { early.value = true; return; }
     if (!window.confirm(left ? `Без відповіді: ${left}. Здати тест?` : "Здати тест?")) return;
   }
   busy.value = true;
@@ -278,6 +283,7 @@ const shown = computed(() => (inProgress.value ? [questions.value[current.value]
           <button v-else class="btn btn-primary" type="button" :disabled="busy" @click="submit(false)">Здати тест</button>
         </template>
       </div>
+      <EarlySubmit v-if="early" :answered="answeredCount" :total="questions.length" @close="early = false" @submit="early = false; submit(true)" />
       <p v-if="checking" class="alert alert-info small">{{ checking }}</p>
       <p v-if="dirty" class="muted small">Збереження…</p>
     </template>
