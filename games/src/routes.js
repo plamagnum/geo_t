@@ -1,6 +1,7 @@
 const express = require('express');
 const Run = require('./models/Run');
 const runs = require('./runs');
+const matches = require('./matches');
 const { catalog } = require('./registry');
 const { requireUser, requireTeacher } = require('./auth');
 
@@ -44,6 +45,29 @@ router.post('/runs/:id/act', ah(async (req, res) => {
   const next = await runs.act(run, req.body?.step, req.body?.action);
   const mark = await runs.notify(next);
   res.json(runs.view(next, { mark }));
+}));
+
+// Дуелі: партія на двох. Браузер раз на кілька секунд питає стан; rev — остання версія, яку він бачив.
+router.get('/duels', ah(async (req, res) => {
+  res.json(await matches.lobby(req.user, req.query.game));
+}));
+router.post('/duels', ah(async (req, res) => {
+  res.status(201).json(await matches.create(req.user, req.body || {}));
+}));
+router.post('/duels/join', ah(async (req, res) => {
+  res.json(await matches.join(req.user, req.body || {}));
+}));
+router.get('/duels/:id', ah(async (req, res) => {
+  res.json(await matches.poll(req.user, req.params.id, Number(req.query.rev)));
+}));
+router.post('/duels/:id/act', ah(async (req, res) => {
+  res.json(await matches.act(req.user, req.params.id, req.body?.round, req.body?.action));
+}));
+router.post('/duels/:id/cancel', ah(async (req, res) => {
+  res.json(await matches.cancel(req.user, req.params.id));
+}));
+router.post('/duels/:id/rematch', ah(async (req, res) => {
+  res.status(201).json(await matches.rematch(req.user, req.params.id));
 }));
 
 // Рекорди: найкращий результат кожного учня. Учень бачить гравців своєї школи, учитель — усіх.

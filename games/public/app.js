@@ -68,7 +68,7 @@ async function open() {
     if (kind === 'play' && id) {
       const { game, user } = await api(`games/${encodeURIComponent(id)}`);
       setGame(game, user);
-      const run = game.engine === 'page' ? { game } : await api('runs', { game: id });
+      const run = ['page', 'duel'].includes(game.engine) ? { game, user } : await api('runs', { game: id });
       await start(run);
     } else if (kind === 'run' && id) {
       const run = await api(`runs/${encodeURIComponent(id)}`);

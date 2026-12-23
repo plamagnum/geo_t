@@ -9,6 +9,7 @@
 //  result(data, стан)                   → { percent, right, total, ending, kind, answers };
 //  validate(data)                       → список помилок у даних гри;
 //  images(data)                         → { 'назва.svg': текст } — малюнки, які рушій будує сам (необов'язково).
+// Рушій duel — на двох: його функції приймають ще й сторону, а партії веде matches.js.
 // Стан має поля done (гру закінчено) і step (номер ходу).
-const engines = [require('./quest'), require('./cannon'), require('./terminal'), require('./page')];
+const engines = [require('./quest'), require('./cannon'), require('./terminal'), require('./duel'), require('./page')];
 module.exports = Object.fromEntries(engines.map((e) => [e.key, e]));

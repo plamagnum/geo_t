@@ -2,6 +2,7 @@
 // тож дістатися до нього можна лише з мережі Docker.
 const express = require('express');
 const Run = require('./models/Run');
+const Match = require('./models/Match');
 const runs = require('./runs');
 const { catalog } = require('./registry');
 
@@ -44,6 +45,7 @@ app.post('/runs/delete', ah(async (req, res) => {
   const refs = Array.isArray(req.body?.refs) ? req.body.refs.map(String) : [];
   const filter = req.body?.user ? { userId: String(req.body.user) } : { ref: { $in: refs } };
   const { deletedCount } = await Run.deleteMany(filter);
+  if (req.body?.user) await Match.deleteMany({ 'players.userId': String(req.body.user) });
   res.json({ deleted: deletedCount });
 }));
 

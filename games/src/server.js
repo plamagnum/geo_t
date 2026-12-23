@@ -5,6 +5,7 @@ const routes = require('./routes');
 const internal = require('./internal');
 const { games } = require('./registry');
 const { housekeeping } = require('./runs');
+const matches = require('./matches');
 
 const PORT = Number(process.env.PORT) || 3000;
 const INTERNAL_PORT = Number(process.env.INTERNAL_PORT) || 3001;
@@ -52,7 +53,7 @@ async function start() {
   console.log('[DB] Підключено до MongoDB');
   app.listen(PORT, () => console.log(`[SERVER] Ігри (${games.size}) на http://localhost:${PORT}`));
   internal.listen(INTERNAL_PORT, () => console.log(`[SERVER] Внутрішній API на порту ${INTERNAL_PORT}`));
-  const tidy = () => housekeeping().catch((err) => console.error('[ПРИБИРАННЯ]', err.message));
+  const tidy = () => Promise.all([housekeeping(), matches.housekeeping()]).catch((err) => console.error('[ПРИБИРАННЯ]', err.message));
   tidy();
   setInterval(tidy, 60_000).unref();
 }

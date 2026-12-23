@@ -166,3 +166,81 @@ test('термінал: файл справи не віддається, пар�
   assert.ok(!JSON.stringify(r.body).includes('Taiemnyi'));
   assert.equal((await call('ann', `/api/runs/${run.id}/act`, { step: 1, action: { type: 'cmd', line: { $gt: '' } } })).status, 400);
 });
+
+test('дуель: виклик, код, одночасні ходи, час, реванш', async () => {
+  const Match = require('../src/models/Match');
+  const matches = require('../src/matches');
+  await Match.init();
+  const G = { game: 'two-forts' };
+  const host = { ...G, mode: 'xy', pace: 120 };
+  assert.equal((await call('ann', '/api/duels', { ...host, pace: 5 })).status, 400);
+  assert.equal((await call('ann', '/api/duels', { ...G, pace: 60, mode: 'nema' })).status, 400);
+  assert.equal((await call('ann', '/api/duels', { ...host, bot: 'constructor' })).status, 400);
+  assert.equal((await call('ann', '/api/runs', G)).status, 400, 'звичайного проходження в дуелі немає');
+  const made = (await call('ann', '/api/duels', host)).body;
+  assert.deepEqual([made.status, made.view, /^\d{4}$/.test(made.code)], ['waiting', null, true]);
+  assert.equal((await call('ann', '/api/duels', host)).body.id, made.id, 'другий виклик не створюється');
+
+  // Виклик видно лише своїй школі й учителю; чужий за кодом не приєднається.
+  const open = async (who) => (await call(who, '/api/duels?game=two-forts')).body.open.length;
+  assert.deepEqual([await open('ann'), await open('bob'), await open('eva'), await open('boss')], [0, 1, 0, 1]);
+  assert.equal((await call('eva', '/api/duels/join', { ...G, code: made.code })).status, 404);
+  assert.equal((await call('bob', '/api/duels/join', { ...G, code: { $gt: '' } })).status, 400);
+  assert.equal((await call('bob', `/api/duels/${made.id}`)).status, 404, 'чужу гру не підгледіти');
+  const joined = (await call('bob', '/api/duels/join', { ...G, code: made.code })).body;
+  assert.deepEqual([joined.status, joined.me.name, joined.foe.name, joined.view.phase], ['playing', 'Богдан', 'Анна', 'placing']);
+  assert.equal((await call('boss', '/api/duels/join', { ...G, id: made.id })).status, 404);
+  assert.equal((await call('ann', `/api/duels/${made.id}/cancel`, {})).status, 409);
+
+  // Обидва натискають одночасно: жоден хід не губиться.
+  const act = (who, round, action, id = made.id) => call(who, `/api/duels/${id}/act`, { round, action });
+  const both = await Promise.all(['ann', 'bob'].map((w) => act(w, 0, { type: 'ready' })));
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  const state = async (who, rev) => (await call(who, `/api/duels/${made.id}?rev=${rev ?? -1}`)).body;
+  let cur = await state('ann');
+  assert.deepEqual([cur.view.phase, cur.view.round], ['battle', 1]);
+  assert.ok(cur.left > 110_000);
+  assert.equal((await state('ann', cur.rev)).same, true);
+  await Promise.all(['ann', 'bob'].map((w) => act(w, 1, { type: 'order', shots: [], camp: { type: 'scout' } })));
+  cur = await state('bob');
+  assert.equal(cur.view.round, 2);
+  assert.match(cur.view.report.camp, /Розвідники/);
+  assert.equal((await act('ann', 1, { type: 'order', shots: [] })).status, 409, 'запізнілий наказ не потрапляє в новий раунд');
+
+  // Анна мовчить два раунди — технічна поразка.
+  for (const round of [2, 3]) {
+    assert.equal((await act('bob', round, { type: 'order', shots: [], camp: null })).status, 200);
+    await Match.updateOne({ _id: made.id }, { $set: { deadline: new Date(Date.now() - 10_000) } });
+    cur = await state('bob');
+  }
+  assert.deepEqual([cur.status, cur.view.result.win, cur.view.result.reason], ['finished', true, 'away']);
+  assert.deepEqual((await call('bob', '/api/duels?game=two-forts')).body.record, { games: 1, won: 1 });
+
+  const again = await Promise.all(['ann', 'bob'].map((w) => call(w, `/api/duels/${made.id}/rematch`, {})));
+  assert.ok(again.every((r) => r.status === 201 || r.status === 200), JSON.stringify(again.map((r) => r.body.error)));
+  assert.equal(await Match.countDocuments({ status: { $ne: 'finished' } }), 1);
+  const next = await Match.findOne({ status: { $ne: 'finished' } });
+  if (next.status === 'waiting') await call(next.players[0].userId === 'u1' ? 'bob' : 'ann', `/api/duels/${made.id}/rematch`, {});
+  assert.equal((await Match.findById(next._id)).status, 'playing');
+  await act('ann', 0, { type: 'surrender' }, String(next._id));
+
+  const list = (await call('boss', '/api/duels?game=two-forts')).body.recent;
+  assert.deepEqual([list.length, list[0].players.length], [2, 2]);
+  assert.equal((await call('ann', '/api/duels?game=two-forts')).body.recent, undefined);
+
+  // Учителя з каталогу дуель не цікавить як завдання.
+  assert.equal((await call('ann', '/api/catalog')).body.games.find((g) => g.key === 'two-forts').graded, false);
+  await call(null, '/runs/delete', { user: 'u1' }, inner);
+  assert.equal(await Match.countDocuments({ 'players.userId': 'u1' }), 0);
+  await matches.housekeeping();
+});
+
+test('дуель з ботом: бот відповідає одразу, гра доходить до кінця', async () => {
+  let m = (await call('eva', '/api/duels', { game: 'two-forts', mode: 'plain', pace: 60, bot: 'hard' })).body;
+  assert.deepEqual([m.status, m.foe.bot, m.view.foeReady], ['playing', true, true]);
+  const act = async (action) => { const r = await call('eva', `/api/duels/${m.id}/act`, { round: m.view.round, action }); assert.equal(r.status, 200, JSON.stringify(r.body)); m = r.body; };
+  await act({ type: 'ready' });
+  for (let i = 0; m.status === 'playing'; i += 1) { assert.ok(i < 20); await act({ type: 'order', shots: [{ gun: m.view.guns[0].key, a: '4,5', b: '2' }].slice(0, m.view.powder.value), camp: null }); }
+  assert.equal(m.view.result.win, false);
+  assert.equal((await call('eva', `/api/duels/${m.id}/rematch`, {})).body.status, 'playing');
+});

@@ -1,6 +1,6 @@
 // Рельєф для гармати: висота в будь-якій точці, видимість по прямій і малюнок топографічної карти.
 // Карта (maps у cannon.json) задана в метрах від південно-західного кута: x — на схід, y — на північ.
-//   { size: [5000, 4000], corner: { x: 65, y: 11 }, base, step, hills: [[x, y, висота, rx, ry, кут°]], river: { points, depth, width }, forests: [[x, y, r]] }
+//   { size: [5000, 4000], corner: { x: 65, y: 11 }, base, step, hills: [[x, y, висота, rx, ry, кут°]], river: { points, depth, width }, forests: [[x, y, r]], roads: [[[x, y], …]] }
 
 function distanceToLine(points, x, y) {
   let best = Infinity;
@@ -185,9 +185,10 @@ function mapSvg(map) {
     + (map.forests || []).map(([x, y, r]) => [[0, 0, 1], [0.7, 0.3, 0.7], [-0.6, 0.45, 0.65], [0.1, -0.65, 0.7]].map(([a, b, k]) => `<circle cx="${Math.round(x + a * r)}" cy="${Math.round(H - y - b * r)}" r="${Math.round(r * k)}" fill="#d3e8c0"/>`).join('')).join('')
     + `<g fill="none" stroke="#b07a3c" stroke-linejoin="round">${lines.map((c) => `<path d="${path(c.points)}" stroke-width="${c.level % thick === 0 ? 11 : 5}"/>`).join('')}</g>`
     + (map.river ? `<path d="${path(riverLine(map.river))}" fill="none" stroke="#5aa7d6" stroke-width="34" stroke-linejoin="round" stroke-linecap="round"/>` : '')
+    + (map.roads || []).map((r) => `<path d="${path(r)}" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round"/><path d="${path(r)}" fill="none" stroke="#7b6a55" stroke-width="14" stroke-dasharray="60 34"/>`).join('')
     + labels.map(label).join('')
     + tops.map((p) => `<circle cx="${Math.round(p[0])}" cy="${Math.round(H - p[1])}" r="16" fill="#3b2f1c"/><text x="${Math.round(p[0] + 35)}" y="${Math.round(H - p[1])}" dominant-baseline="central" font-size="85" fill="#3b2f1c" ${halo}>${Math.round(heightAt(map, ...p))}</text>`).join('')
     + '</svg>\n';
 }
 
-module.exports = { heightAt, sight, profile, contours, mapSvg };
+module.exports = { riverLine, heightAt, sight, profile, contours, mapSvg };
