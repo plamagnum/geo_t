@@ -206,7 +206,18 @@ export function start({ root, actions, run, el, api, toast, back }) {
   }
 
   // ----------------------------------------------------------- Тренування: введене — лініями на карті
-  const guided = () => m?.bot === 'training' && m.view?.phase === 'battle' && !m.view.ready;
+  // У грі з ботом лінії можна ввімкнути на будь-якому рівні; на тренувальному вони ввімкнені одразу.
+  const linePrefs = {}; // рівень бота → вибір гравця; пам'ятаємо й після перезавантаження сторінки
+  try { Object.assign(linePrefs, JSON.parse(localStorage.getItem('duel-lines'))); } catch { /* сховище недоступне */ }
+  const linesOn = () => linePrefs[m.bot] ?? m.bot === 'training';
+  function switchLines() {
+    linePrefs[m.bot] = !linesOn();
+    try { localStorage.setItem('duel-lines', JSON.stringify(linePrefs)); } catch { /* сховище недоступне */ }
+    render();
+    host.querySelector('.guide-switch .tool')?.focus({ preventScroll: true });
+  }
+  const canGuide = () => Boolean(m?.bot) && m.view?.phase === 'battle' && !m.view.ready;
+  const guided = () => canGuide() && linesOn();
   const parse = (text) => { const s = String(text ?? '').replace(/[\s°]/g, '').replace(',', '.').replace(/(м|км)$/i, ''); return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
 
   // Число на осі → частка карти. Початок відліку беремо з підписів сітки.
@@ -380,7 +391,7 @@ export function start({ root, actions, run, el, api, toast, back }) {
     const box = el('div.versus', {},
       el('span.me', {}, el('small', {}, who(m.me)), el('b', {}, String(v.score.mine)), mood(v.ready, '')),
       el('span', {}, el('small', {}, v.phase === 'battle' ? `Раунд ${v.round} з ${v.rounds}` : v.phase === 'placing' ? 'Розстановка' : 'Гру закінчено'), v.phase === 'over' ? el('b', {}, ':') : clock),
-      el('span.foe', {}, el('small', {}, who(m.foe)), el('b', {}, String(v.score.foe)), mood(v.foeReady)));
+      el('span.foe', {}, el('small', {}, m.bot ? (m.bot === 'training' ? 'Бот-тренер' : `Бот · ${LEVELS[m.bot]}`) : who(m.foe)), el('b', {}, String(v.score.foe)), mood(v.foeReady)));
     showTime();
     if (headBox?.isConnected) headBox.replaceWith(box);
     headBox = box;
@@ -406,7 +417,8 @@ export function start({ root, actions, run, el, api, toast, back }) {
     return el('form.card.aim', { onsubmit: (e) => { e.preventDefault(); submit(v); } },
       el('p', {}, '🛢 Порох: ', el('b', {}, `${v.powder.value} з ${v.powder.max}`), ` (+${v.powder.income} за раунд)`),
       loaded < v.guns.length && el('p.note', {}, loaded ? `Пороху вистачить лише на ${loaded} постріл.` : 'Пороху немає: цього раунду стріляти нічим.'),
-      guided() && el('p.muted.small', {}, 'Тренування: вводьте числа й дивіться, де вони на карті.'),
+      canGuide() && el('div.guide-switch', {}, el('button.tool', { type: 'button', 'aria-pressed': String(linesOn()), onclick: switchLines }, '📐 Лінії координат'),
+        el('span.muted.small', {}, linesOn() ? 'вводьте числа й дивіться, де вони на карті' : 'вимкнено: натисніть, щоб бачити введене на карті')),
       v.guns.map(gunRow),
       el('fieldset.camp', {}, el('legend', {}, 'Наказ табору (один)'),
         el('div.camp-row', {}, Object.entries(CAMP).map(([type, name]) => el('button.tool', { type: 'button', disabled: Boolean(v.camp[type]), title: v.camp[type] ? `Неможливо: ${v.camp[type]}` : CAMP_ABOUT[type], 'aria-pressed': String(order.type === type), onclick: () => {

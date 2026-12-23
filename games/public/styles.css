@@ -250,6 +250,7 @@ th { background: var(--accent-light); font-size: .875rem; }
 .clock.hurry { color: var(--bad); }
 .gun, .camp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .gun legend, .camp legend { padding: 0 0 6px; font-weight: 700; }
+.guide-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .guide-note { margin: 0; color: var(--bad); }
 .guide-note:empty { display: none; }
 .swatch { display: inline-block; width: 22px; height: 4px; margin-left: 8px; border-radius: 4px; vertical-align: middle; }
