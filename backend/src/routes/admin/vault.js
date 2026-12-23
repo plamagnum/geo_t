@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { User } from "../../models/index.js";
 import { ah, parse, HttpError } from "../../middleware/errors.js";
-import { grade, optionalId, objectId } from "./common.js";
+import { grade, optionalId, objectId, UK } from "./common.js";
 import { normalizeLetter } from "../../config.js";
 import { schoolNames } from "../../services/schools.js";
 import { MIN_PHRASE, getVault, createVault, unlockVault, changePhrase, deleteVault, openPassword, forgetKeys } from "../../services/vault.js";
@@ -84,7 +84,7 @@ router.post("/unlock", ah(async (req, res) => {
     if (data.school) query.school = data.school;
     if (data.grade) query.grade = data.grade;
     if (data.classLetter) query.classLetter = normalizeLetter(data.classLetter);
-    const users = await User.find(query).select("+passwordSealed").sort({ school: 1, grade: 1, classLetter: 1, name: 1 }).limit(2000);
+    const users = await User.find(query).select("+passwordSealed").sort({ school: 1, grade: 1, classLetter: 1, name: 1 }).collation(UK).limit(2000);
     const names = await schoolNames(users.map((u) => u.school));
     res.json({
       students: users.map((u) => ({

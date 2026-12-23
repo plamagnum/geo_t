@@ -46,6 +46,7 @@ const groups = computed(() => {
     if (!map.has(key)) map.set(key, { key, student: s.student, assignment: s.assignment, grade: s.grade, classLetter: s.classLetter, items: [] });
     map.get(key).items.push(s);
   }
+  for (const g of map.values()) g.items.sort((a, b) => a.attempt - b.attempt);
   return [...map.values()];
 });
 const attempts = (n) => `${n} ${plural(n, "спробу", "спроби", "спроб")}`;

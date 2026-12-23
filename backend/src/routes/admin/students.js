@@ -5,7 +5,7 @@ import { User, Submission, ResetSubmission, School, Note, ArenaAnswer, Activity,
 import { GRADES, normalizeLetter } from "../../config.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
-import { grade, escapeRegex, objectId } from "./common.js";
+import { grade, escapeRegex, objectId, UK } from "./common.js";
 import { schoolNames } from "../../services/schools.js";
 import { setUserPassword, decryptPassword } from "../../services/passwords.js";
 import { finalsFor, averageOfFinals } from "../../services/finalMarks.js";
@@ -22,7 +22,7 @@ router.get("/", ah(async (req, res) => {
     const re = { $regex: escapeRegex(String(req.query.q).slice(0, 60)), $options: "i" };
     filter.$or = [{ name: re }, { login: re }];
   }
-  const users = await User.find(filter).sort({ grade: 1, classLetter: 1, name: 1 });
+  const users = await User.find(filter).sort({ grade: 1, classLetter: 1, name: 1 }).collation(UK);
   const names = await schoolNames([...new Set(users.map((u) => String(u.school)))]);
   // Середня — з підсумкових оцінок за завдання (з кількох спроб рахується одна).
   const subs = await Submission.find({ student: { $in: users.map((u) => u._id) }, status: { $ne: "in_progress" } })

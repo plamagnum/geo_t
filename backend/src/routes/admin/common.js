@@ -13,6 +13,8 @@ export const subject = z.union([z.string(), z.literal(""), z.null()]).optional()
   .refine(hasSubject, "невідомий предмет");
 // Значення фільтра «предмет» із запиту (порожньо — усі).
 export const subjectFilter = (value) => (hasSubject(value) ? value : undefined);
+// Порядок літер для сортування в базі: без цього «І», «Є», «Ґ» опиняються перед «А».
+export const UK = { locale: "uk" };
 export const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function pageParams(query, maxLimit = 200) {

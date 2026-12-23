@@ -11,7 +11,7 @@ import { finalsFor, averageOfFinals, FINAL_MARK_LABELS } from "../../services/fi
 import { questionView, scoreQuestion } from "../../services/questionTypes.js";
 import { toMark } from "../../services/scoring.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
-import { pageParams, subjectFilter, objectId } from "./common.js";
+import { pageParams, subjectFilter, objectId, UK } from "./common.js";
 import { RESETTABLE, resetSubmissions, restoreSubmissions } from "../../services/resetMarks.js";
 import { normalizeLetter } from "../../config.js";
 import { subjectTitle } from "../../services/subjects.js";
@@ -95,13 +95,27 @@ const populateList = (query) => query
   .populate("student", "name login grade classLetter")
   .populate({ path: "assignment", select: "title dueAt allowLate test mapWork geoquiz play", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
 
+// Роботи за алфавітом: клас, прізвище, а в одного учня — новіші спершу. Ім'я лежить у колекції учнів, тож сортуємо через $lookup.
+async function byName(Model, filter, { skip = 0, limit }) {
+  const order = await Model.aggregate([
+    { $match: filter },
+    { $project: { student: 1, grade: 1, classLetter: 1, submittedAt: 1 } },
+    { $lookup: { from: User.collection.name, localField: "student", foreignField: "_id", as: "user", pipeline: [{ $project: { name: 1 } }] } },
+    { $set: { name: { $ifNull: [{ $first: "$user.name" }, ""] } } },
+    { $sort: { grade: 1, classLetter: 1, name: 1, student: 1, submittedAt: -1, _id: -1 } },
+    { $skip: skip }, { $limit: limit }, { $project: { _id: 1 } }
+  ]).collation(UK).allowDiskUse(true);
+  const subs = await populateList(Model.find({ _id: { $in: order.map((x) => x._id) } }));
+  const byId = new Map(subs.map((s) => [String(s._id), s]));
+  return order.map((x) => byId.get(String(x._id))).filter(Boolean);
+}
+
 router.get("/", ah(async (req, res) => {
   await finalizeExpired();
   const filter = filterFrom(req.query);
   const { limit, skip, page } = pageParams(req.query, 500);
-  const sort = req.query.sort === "student" ? { grade: 1, student: 1, submittedAt: -1 } : { submittedAt: -1, updatedAt: -1 };
   const [subs, total, summary] = await Promise.all([
-    populateList(Submission.find(filter)).sort(sort).skip(skip).limit(limit),
+    req.query.sort === "name" ? byName(Submission, filter, { skip, limit }) : populateList(Submission.find(filter)).sort({ submittedAt: -1, updatedAt: -1 }).skip(skip).limit(limit),
     Submission.countDocuments(filter),
     Submission.aggregate([{ $match: filter }, { $group: { _id: null, avg: { $avg: "$mark" }, toCheck: { $sum: { $cond: [{ $eq: ["$status", "submitted"] }, 1, 0] } } } }])
   ]);
@@ -173,7 +187,7 @@ router.get("/finals.csv", ah(async (req, res) => {
 }));
 
 router.get("/export.csv", ah(async (req, res) => {
-  const subs = await populateList(Submission.find(filterFrom(req.query))).sort({ grade: 1, submittedAt: -1 }).limit(10000);
+  const subs = await byName(Submission, filterFrom(req.query), { limit: 10000 });
   const fmt = (d) => (d ? new Date(d).toLocaleString("uk-UA", { timeZone: process.env.TZ || "Europe/Kyiv" }) : "");
   const statuses = { submitted: "на перевірці", checked: "перевірено", returned: "повернено", in_progress: "виконується" };
   const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
@@ -201,7 +215,7 @@ router.get("/reset/preview", ah(async (req, res) => {
   if (!req.query.assignment && !req.query.student && !req.query.grade) throw new HttpError(400, "Спершу оберіть клас, учня або завдання");
   const filter = { $and: [filterFrom(req.query), RESETTABLE, { mark: { $ne: null, $lte: max } }] };
   const [subs, total] = await Promise.all([
-    populateList(Submission.find(filter)).sort({ grade: 1, classLetter: 1, student: 1, assignment: 1, attempt: 1 }).limit(MAX_PREVIEW),
+    byName(Submission, filter, { limit: MAX_PREVIEW }),
     Submission.countDocuments(filter)
   ]);
   res.json({ submissions: subs.map((s) => row(s)), total });
@@ -215,7 +229,7 @@ router.get("/reset", ah(async (req, res) => {
   const filter = filterFrom(req.query);
   const { limit, skip, page } = pageParams(req.query, 500);
   const [subs, total] = await Promise.all([
-    populateList(ResetSubmission.find(filter)).sort({ resetAt: -1, student: 1, attempt: 1 }).skip(skip).limit(limit),
+    req.query.sort === "name" ? byName(ResetSubmission, filter, { skip, limit }) : populateList(ResetSubmission.find(filter)).sort({ resetAt: -1, student: 1, attempt: 1 }).skip(skip).limit(limit),
     ResetSubmission.countDocuments(filter)
   ]);
   const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
@@ -319,7 +333,7 @@ router.delete("/:id", ah(async (req, res) => {
 router.get("/meta/students", ah(async (req, res) => {
   const filter = { role: "student" };
   if (req.query.school) filter.school = req.query.school;
-  res.json({ students: await User.find(filter).select("name grade classLetter login school").sort({ grade: 1, classLetter: 1, name: 1 }).lean() });
+  res.json({ students: await User.find(filter).select("name grade classLetter login school").sort({ grade: 1, classLetter: 1, name: 1 }).collation(UK).lean() });
 }));
 
 export default router;

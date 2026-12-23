@@ -26,6 +26,7 @@ const finals = ref({ rows: [], total: 0, limit: 100, average: null });
 const dropped = ref({ submissions: [], total: 0, limit: 100 });
 const picked = ref([]);
 const resetting = ref(null); // відкрите вікно скидання: { row } або { filters }
+const order = ref(q.order === "new" ? "new" : "name"); // за алфавітом або спершу нові
 const page = ref(1);
 const assignments = ref([]);
 const loading = ref(false);
@@ -33,7 +34,7 @@ const loading = ref(false);
 async function load() {
   loading.value = true;
   try {
-    const params = { ...filters, subject: subject.value, page: page.value, limit: 100 };
+    const params = { ...filters, subject: subject.value, page: page.value, limit: 100, sort: order.value };
     if (view.value === "final") finals.value = await api.get("/api/admin/submissions/finals", params);
     else if (view.value === "reset") { dropped.value = await api.get("/api/admin/submissions/reset", params); picked.value = []; }
     else data.value = await api.get("/api/admin/submissions", params);
@@ -45,13 +46,13 @@ onMounted(async () => {
   api.get("/api/admin/assignments").then((r) => { assignments.value = r.assignments; }).catch(notifyError);
   await load();
 });
-const syncQuery = () => router.replace({ query: { ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...(view.value === "all" ? {} : { view: view.value }) } });
+const syncQuery = () => router.replace({ query: { ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...(view.value === "all" ? {} : { view: view.value }), ...(order.value === "new" ? { order: "new" } : {}) } });
 watch(() => ({ ...filters }), () => {
   page.value = 1;
   syncQuery();
   load();
 });
-watch(view, () => {
+watch([view, order], () => {
   page.value = 1;
   syncQuery();
   load();
@@ -110,6 +111,8 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || a.play?.t
     <button type="button" class="chip" :aria-pressed="view === 'all'" @click="view = 'all'">Усі спроби</button>
     <button type="button" class="chip" :aria-pressed="view === 'final'" @click="view = 'final'" title="Один рядок на учня й завдання: оцінки за всі спроби й підсумкова (середня, найкраща чи остання — як задано в тесті)">Підсумкові оцінки</button>
     <button type="button" class="chip" :aria-pressed="view === 'reset'" @click="view = 'reset'" title="Спроби, які ви скинули: вони не рахуються, але їх можна повернути">Скинуті</button>
+    <label v-if="view !== 'final'" class="order"><span class="muted small">Порядок</span>
+      <select v-model="order"><option value="name">За алфавітом</option><option value="new">Спершу нові</option></select></label>
   </div>
 
   <div v-if="view === 'all'" class="row" style="margin-bottom: 10px">
@@ -200,6 +203,8 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || a.play?.t
 </template>
 
 <style scoped>
+.order { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.order select { width: auto; }
 .attempt-marks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .attempt-mark { text-decoration: none; }
 </style>

@@ -69,7 +69,7 @@ router.get('/teacher/progress', requireTeacher, async (req, res) => {
     const filter = {};
     if (req.query.grade) filter.grade = Number(req.query.grade);
     if (req.query.classLetter) filter.classLetter = String(req.query.classLetter);
-    const rows = await Progress.find(filter).sort({ grade: 1, classLetter: 1, name: 1 }).lean();
+    const rows = await Progress.find(filter).sort({ grade: 1, classLetter: 1, name: 1 }).collation({ locale: 'uk' }).lean();
     const students = new Map();
     rows.forEach((p) => {
       if (!students.has(p.userId)) {
