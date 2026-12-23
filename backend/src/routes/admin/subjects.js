@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Subject, Topic, Question, Test, Assignment, Submission } from "../../models/index.js";
+import { Subject, Topic, Question, Test, Assignment, Submission, ResetSubmission } from "../../models/index.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { SUBJECT_FEATURES } from "../../config.js";
 import { refreshSubjects, keyFromTitle, subjects } from "../../services/subjects.js";
@@ -18,7 +18,9 @@ const schema = z.object({
 const MODELS = { topics: Topic, questions: Question, tests: Test, assignments: Assignment, submissions: Submission };
 async function usage(key) {
   const counts = await Promise.all(Object.values(MODELS).map((M) => M.countDocuments({ subject: key })));
-  return Object.fromEntries(Object.keys(MODELS).map((name, i) => [name, counts[i]]));
+  const result = Object.fromEntries(Object.keys(MODELS).map((name, i) => [name, counts[i]]));
+  result.submissions += await ResetSubmission.countDocuments({ subject: key });
+  return result;
 }
 
 async function assertUniqueTitle(title, exceptId) {

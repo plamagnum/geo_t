@@ -5,7 +5,7 @@ export { Question } from "./Question.js";
 export { Test } from "./Test.js";
 export { MapWork } from "./MapWork.js";
 export { Assignment } from "./Assignment.js";
-export { Submission } from "./Submission.js";
+export { Submission, ResetSubmission } from "./Submission.js";
 export { ParseJob } from "./ParseJob.js";
 export { Subject } from "./Subject.js";
 export { Note } from "./Note.js";

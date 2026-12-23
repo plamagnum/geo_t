@@ -74,3 +74,12 @@ const submissionSchema = new mongoose.Schema({
 submissionSchema.index({ assignment: 1, student: 1, attempt: 1 }, { unique: true });
 
 export const Submission = mongoose.model("Submission", submissionSchema);
+
+// Скинуті вчителем спроби. Вони лежать окремо, тож не впливають ні на оцінки, ні на кількість спроб,
+// але їх можна повернути (services/resetMarks.js).
+const resetSchema = submissionSchema.clone();
+resetSchema.clearIndexes();
+resetSchema.add({ resetAt: { type: Date, default: null }, resetBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null } });
+resetSchema.index({ resetAt: -1 });
+resetSchema.index({ assignment: 1, student: 1 });
+export const ResetSubmission = mongoose.model("ResetSubmission", resetSchema);

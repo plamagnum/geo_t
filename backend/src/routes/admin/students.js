@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { forgetPlays } from "../../services/play.js";
-import { User, Submission, School, Note, ArenaAnswer, Activity, Snippet, GeoQuizRun } from "../../models/index.js";
+import { User, Submission, ResetSubmission, School, Note, ArenaAnswer, Activity, Snippet, GeoQuizRun } from "../../models/index.js";
 import { GRADES, normalizeLetter } from "../../config.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
@@ -95,9 +95,11 @@ router.get("/:id/password", ah(async (req, res) => {
 router.delete("/:id", ah(async (req, res) => {
   const user = await User.findOneAndDelete({ _id: req.params.id, role: "student" });
   if (!user) throw notFound("Учня");
-  const subs = await Submission.find({ student: user._id }).select("mapImage items.text");
+  const mine = { student: user._id };
+  const subs = (await Promise.all([Submission, ResetSubmission].map((M) => M.find(mine).select("mapImage items.text")))).flat();
   await Promise.all(subs.flatMap(submissionFiles).map(removeUpload));
-  await Submission.deleteMany({ student: user._id });
+  await Submission.deleteMany(mine);
+  await ResetSubmission.deleteMany(mine);
   await Note.deleteMany({ student: user._id });
   await ArenaAnswer.deleteMany({ student: user._id });
   await Activity.deleteMany({ user: user._id });

@@ -2,13 +2,14 @@
 import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../../api.js";
-import { notifyError } from "../../store.js";
+import { notify, notifyError } from "../../store.js";
 import { GRADES, SUBJECTS, SUBJECT_SHORT, subject, hasFeature, loadStudents, students, loadSchools, schools, classLabel, subjectStyle, FINAL_MARKS, FINAL_MARK_SHORT } from "../../lookups.js";
 import { gameLabel } from "../../games/index.js";
 import { dateTime } from "../../format.js";
 import StatusBadge from "../../components/StatusBadge.vue";
 import MarkBadge from "../../components/MarkBadge.vue";
 import Icon from "../../components/Icon.vue";
+import ResetMarks from "./ResetMarks.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -17,10 +18,14 @@ const filters = reactive({
   school: q.school || "", grade: q.grade || "", letter: q.letter || "", student: q.student || "", kind: q.kind || "", status: q.status || "",
   assignment: q.assignment || "", from: q.from || "", to: q.to || "", late: q.late || ""
 });
-// «Усі спроби» — кожна робота окремо; «Підсумкові оцінки» — рядок на учня й завдання.
-const view = ref(q.view === "final" ? "final" : "all");
+// «Усі спроби» — кожна робота окремо; «Підсумкові оцінки» — рядок на учня й завдання;
+// «Скинуті» — спроби, які вчитель скинув: їх можна повернути.
+const view = ref(["final", "reset"].includes(q.view) ? q.view : "all");
 const data = ref({ submissions: [], total: 0, limit: 100, average: null, toCheck: 0 });
 const finals = ref({ rows: [], total: 0, limit: 100, average: null });
+const dropped = ref({ submissions: [], total: 0, limit: 100 });
+const picked = ref([]);
+const resetting = ref(null); // відкрите вікно скидання: { row } або { filters }
 const page = ref(1);
 const assignments = ref([]);
 const loading = ref(false);
@@ -30,6 +35,7 @@ async function load() {
   try {
     const params = { ...filters, subject: subject.value, page: page.value, limit: 100 };
     if (view.value === "final") finals.value = await api.get("/api/admin/submissions/finals", params);
+    else if (view.value === "reset") { dropped.value = await api.get("/api/admin/submissions/reset", params); picked.value = []; }
     else data.value = await api.get("/api/admin/submissions", params);
   } catch (e) { notifyError(e); } finally { loading.value = false; }
 }
@@ -39,7 +45,7 @@ onMounted(async () => {
   api.get("/api/admin/assignments").then((r) => { assignments.value = r.assignments; }).catch(notifyError);
   await load();
 });
-const syncQuery = () => router.replace({ query: { ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...(view.value === "final" ? { view: "final" } : {}) } });
+const syncQuery = () => router.replace({ query: { ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)), ...(view.value === "all" ? {} : { view: view.value }) } });
 watch(() => ({ ...filters }), () => {
   page.value = 1;
   syncQuery();
@@ -57,19 +63,33 @@ const studentOptions = computed(() => students.value.filter((s) => (!filters.sch
   && (!filters.grade || s.grade === Number(filters.grade)) && (!filters.letter || s.classLetter === filters.letter)));
 const letters = computed(() => [...new Set(schools.value.filter((x) => !filters.school || x._id === filters.school)
   .flatMap((x) => x.classes).filter((c) => (!filters.grade || c.grade === Number(filters.grade)) && c.letter).map((c) => c.letter))].sort());
-const current = computed(() => (view.value === "final" ? finals.value : data.value));
+const current = computed(() => ({ final: finals.value, reset: dropped.value }[view.value] || data.value));
 const pages = computed(() => Math.max(1, Math.ceil(current.value.total / current.value.limit)));
 const finalHint = (r) => `${FINAL_MARKS[r.mode]}${r.mode === "average" && r.final ? ` (${String(r.final.exact).replace(".", ",")})` : ""}${r.final?.pending ? "; є неперевірені спроби" : ""}`;
 const kindOf = (s) => (s.kind === "map" ? "карта" : s.kind === "geoquiz" ? "вгадай на карті" : s.kind === "play" ? "гра" : s.game ? gameLabel(s.game) : "тест");
 const reset = () => Object.keys(filters).forEach((k) => { filters[k] = ""; });
 const exportUrl = computed(() => `/api/admin/submissions/${view.value === "final" ? "finals" : "export"}.csv${api.qs({ ...filters, subject: subject.value })}`);
+// Скинути одразу кільком учням можна, коли обрано клас, учня або завдання.
+const canBulk = computed(() => Boolean(filters.assignment || filters.student || filters.grade));
+function resetDone() {
+  resetting.value = null;
+  load();
+}
+async function restore(ids) {
+  try {
+    const r = await api.post("/api/admin/submissions/restore", { ids });
+    notify(`Повернуто спроб: ${r.restored}`);
+    await load();
+  } catch (e) { notifyError(e); }
+}
+const allPicked = computed({ get: () => dropped.value.submissions.length > 0 && picked.value.length === dropped.value.submissions.length, set: (on) => { picked.value = on ? dropped.value.submissions.map((s) => s.id) : []; } });
 const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || a.play?.title;
 </script>
 
 <template>
   <div class="row between">
     <h1 class="mb0">Результати</h1>
-    <a class="btn" :href="exportUrl" download><Icon name="download" :size="18" /> CSV (Excel)</a>
+    <a v-if="view !== 'reset'" class="btn" :href="exportUrl" download><Icon name="download" :size="18" /> CSV (Excel)</a>
   </div>
 
   <div class="toolbar-filters mt">
@@ -83,12 +103,13 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || a.play?.t
     <label class="field"><span>Здано з</span><input v-model="filters.from" type="date"></label>
     <label class="field"><span>по</span><input v-model="filters.to" type="date"></label>
     <label class="check"><input v-model="filters.late" type="checkbox" true-value="true" false-value=""> Лише із запізненням</label>
-    <button class="btn" type="button" @click="reset">Скинути</button>
+    <button class="btn" type="button" @click="reset">Очистити фільтри</button>
   </div>
 
   <div class="chips" style="margin-bottom: 10px">
     <button type="button" class="chip" :aria-pressed="view === 'all'" @click="view = 'all'">Усі спроби</button>
     <button type="button" class="chip" :aria-pressed="view === 'final'" @click="view = 'final'" title="Один рядок на учня й завдання: оцінки за всі спроби й підсумкова (середня, найкраща чи остання — як задано в тесті)">Підсумкові оцінки</button>
+    <button type="button" class="chip" :aria-pressed="view === 'reset'" @click="view = 'reset'" title="Спроби, які ви скинули: вони не рахуються, але їх можна повернути">Скинуті</button>
   </div>
 
   <div v-if="view === 'all'" class="row" style="margin-bottom: 10px">
@@ -96,17 +117,46 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || a.play?.t
     <span v-if="data.average">· середня оцінка: <b>{{ data.average }}</b></span>
     <span v-if="data.toCheck" class="badge badge-wait">на перевірці: {{ data.toCheck }}</span>
   </div>
-  <div v-else class="row" style="margin-bottom: 10px">
+  <div v-else-if="view === 'final'" class="row" style="margin-bottom: 10px">
     <span>Учнів і завдань: <b>{{ finals.total }}</b></span>
     <span v-if="finals.average">· середня з підсумкових: <b>{{ finals.average }}</b></span>
   </div>
 
-  <div v-if="view === 'final'" class="table-wrap">
+  <div v-else class="row" style="margin-bottom: 10px">
+    <span>Скинуто спроб: <b>{{ dropped.total }}</b></span>
+    <button v-if="picked.length" class="btn btn-sm" type="button" @click="restore(picked)"><Icon name="undo" :size="16" /> Повернути вибрані ({{ picked.length }})</button>
+  </div>
+  <p v-if="view !== 'reset'" class="row" style="margin: 0 0 10px">
+    <button class="btn btn-sm" type="button" :disabled="!canBulk" @click="resetting = { filters: { ...filters, subject } }"><Icon name="undo" :size="16" /> Скинути низькі оцінки…</button>
+    <span class="muted small">{{ canBulk ? "для всіх учнів за вибраними фільтрами" : "оберіть клас, учня або завдання" }}<template v-if="view === 'all'">; одному учневі — у «Підсумкових оцінках»</template></span>
+  </p>
+  <ResetMarks v-if="resetting" v-bind="resetting" @close="resetting = null" @done="resetDone" />
+
+  <div v-if="view === 'reset'" class="table-wrap">
     <table class="table responsive">
-      <thead><tr><th>Учень</th><th>Завдання</th><th>Оцінки за спроби</th><th>Підсумок</th><th>Оцінка</th></tr></thead>
+      <thead><tr><th><input v-model="allPicked" type="checkbox" aria-label="Вибрати всі"></th><th>Учень</th><th>Завдання</th><th>Здано</th><th>Скинуто</th><th>Оцінка</th><th></th></tr></thead>
       <tbody>
-        <tr v-if="loading && !finals.rows.length"><td colspan="5" class="empty">Завантаження…</td></tr>
-        <tr v-else-if="!finals.rows.length"><td colspan="5" class="empty">Немає робіт за цими умовами.</td></tr>
+        <tr v-if="loading && !dropped.submissions.length"><td colspan="7" class="empty">Завантаження…</td></tr>
+        <tr v-else-if="!dropped.submissions.length"><td colspan="7" class="empty">Скинутих спроб немає.</td></tr>
+        <tr v-for="s in dropped.submissions" :key="s.id">
+          <td><input v-model="picked" type="checkbox" :value="s.id" :aria-label="`Вибрати: ${s.student?.name}, спроба ${s.attempt}`"></td>
+          <td><b>{{ s.student?.name || "видалений учень" }}</b> <span class="muted small">{{ classLabel(s.grade, s.classLetter) }}<template v-if="schools.length > 1"> · {{ s.schoolName }}</template></span></td>
+          <td data-label="Завдання">{{ s.assignment?.title || "—" }} <span class="muted small">({{ kindOf(s) }}, спроба {{ s.attempt }})</span></td>
+          <td data-label="Здано" class="nowrap small">{{ dateTime(s.submittedAt) }}</td>
+          <td data-label="Скинуто" class="nowrap small">{{ dateTime(s.resetAt) }}</td>
+          <td data-label="Оцінка"><MarkBadge :mark="s.mark" /></td>
+          <td><button class="btn btn-sm" type="button" @click="restore([s.id])">Повернути</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div v-else-if="view === 'final'" class="table-wrap">
+    <table class="table responsive">
+      <thead><tr><th>Учень</th><th>Завдання</th><th>Оцінки за спроби</th><th>Підсумок</th><th>Оцінка</th><th></th></tr></thead>
+      <tbody>
+        <tr v-if="loading && !finals.rows.length"><td colspan="6" class="empty">Завантаження…</td></tr>
+        <tr v-else-if="!finals.rows.length"><td colspan="6" class="empty">Немає робіт за цими умовами.</td></tr>
         <tr v-for="r in finals.rows" :key="r.id">
           <td><b>{{ r.student?.name || "видалений учень" }}</b> <span class="muted small">{{ classLabel(r.grade, r.classLetter) }}<template v-if="schools.length > 1"> · {{ r.schoolName }}</template></span></td>
           <td data-label="Завдання"><span v-if="!subject" class="subject-badge" :style="subjectStyle(r.subject)" :title="SUBJECTS[r.subject]">{{ SUBJECT_SHORT[r.subject] }}</span> {{ r.assignment?.title || "—" }} <span class="muted small">({{ kindOf(r) }})</span></td>
@@ -119,6 +169,7 @@ const titleOf = (a) => a.title || a.test?.title || a.mapWork?.title || a.play?.t
           </td>
           <td data-label="Підсумок" class="small" :title="finalHint(r)">{{ r.attempts.length > 1 ? FINAL_MARK_SHORT[r.mode] : "одна спроба" }}<template v-if="r.final && r.mode === 'average' && r.attempts.length > 1"> ({{ String(r.final.exact).replace(".", ",") }})</template><span v-if="r.final?.pending" class="badge badge-wait" style="margin-left: 4px">є неперевірені</span></td>
           <td data-label="Оцінка"><MarkBadge :mark="r.final?.mark ?? null" /></td>
+          <td><button v-if="r.kind !== 'play'" class="btn btn-sm" type="button" :aria-label="`Скинути оцінки: ${r.student?.name}, ${r.assignment?.title}`" @click="resetting = { row: r }">Скинути…</button></td>
         </tr>
       </tbody>
     </table>

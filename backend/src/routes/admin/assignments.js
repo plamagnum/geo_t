@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Assignment, Submission, Test, MapWork, User, School, GeoQuizRun, GEOQUIZ_DIFFICULTIES } from "../../models/index.js";
+import { Assignment, Submission, ResetSubmission, Test, MapWork, User, School, GeoQuizRun, GEOQUIZ_DIFFICULTIES } from "../../models/index.js";
 import { MAPS_CONFIG } from "../../services/geoquiz/config.js";
 import { audienceFilter } from "../../services/visibility.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
@@ -159,7 +159,7 @@ router.put("/:id", ah(async (req, res) => {
   const playChanged = existing.kind === "play" && (data.kind !== "play" || existing.play?.game !== data.play?.game);
   const geoChanged = existing.kind === "geoquiz" && (data.kind !== "geoquiz" || existing.geoquiz?.map !== data.geoquiz?.map || existing.geoquiz?.difficulty !== data.geoquiz?.difficulty);
   if (geoChanged || playChanged || (existing.test && String(existing.test) !== String(data.test)) || (existing.mapWork && String(existing.mapWork) !== String(data.mapWork))) {
-    if (await Submission.exists({ assignment: existing._id })) throw new HttpError(409, "Учні вже почали роботу — тест, карту, гру чи рівень змінити не можна");
+    if (await Submission.exists({ assignment: existing._id }) || await ResetSubmission.exists({ assignment: existing._id })) throw new HttpError(409, "Учні вже почали роботу — тест, карту, гру чи рівень змінити не можна");
   }
   existing.set(data);
   await existing.save();
@@ -169,9 +169,11 @@ router.put("/:id", ah(async (req, res) => {
 router.delete("/:id", ah(async (req, res) => {
   const assignment = await Assignment.findByIdAndDelete(req.params.id);
   if (!assignment) throw notFound("Завдання");
-  const subs = await Submission.find({ assignment: assignment._id }).select("mapImage items.text");
-  await Promise.all(subs.flatMap(submissionFiles).map(removeUpload));
-  await Submission.deleteMany({ assignment: assignment._id });
+  const mine = { assignment: assignment._id };
+  const [subs, reset] = await Promise.all([Submission, ResetSubmission].map((M) => M.find(mine).select("mapImage items.text")));
+  await Promise.all([...subs, ...reset].flatMap(submissionFiles).map(removeUpload));
+  await Submission.deleteMany(mine);
+  await ResetSubmission.deleteMany(mine);
   await GeoQuizRun.deleteMany({ assignment: assignment._id });
   if (assignment.kind === "play") await forgetPlays({ refs: subs.map((s) => s._id) });
   res.json({ ok: true, removedSubmissions: subs.length });

@@ -2,7 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { forgetPlays } from "../../services/play.js";
-import { Submission, Question, Assignment, Test, MapWork, User, GeoQuizRun } from "../../models/index.js";
+import { Submission, ResetSubmission, Question, Assignment, Test, MapWork, User, GeoQuizRun } from "../../models/index.js";
 import { MAPS_CONFIG } from "../../services/geoquiz/config.js";
 import { runView } from "../../services/geoquiz/runs.js";
 import { ah, parse, notFound, HttpError } from "../../middleware/errors.js";
@@ -11,7 +11,8 @@ import { finalsFor, averageOfFinals, FINAL_MARK_LABELS } from "../../services/fi
 import { questionView, scoreQuestion } from "../../services/questionTypes.js";
 import { toMark } from "../../services/scoring.js";
 import { removeUpload, submissionFiles } from "../../services/uploads.js";
-import { pageParams, subjectFilter } from "./common.js";
+import { pageParams, subjectFilter, objectId } from "./common.js";
+import { RESETTABLE, resetSubmissions, restoreSubmissions } from "../../services/resetMarks.js";
 import { normalizeLetter } from "../../config.js";
 import { subjectTitle } from "../../services/subjects.js";
 import { schoolNames } from "../../services/schools.js";
@@ -73,7 +74,7 @@ const row = (s, names = new Map()) => ({
   grade: s.grade,
   classLetter: s.classLetter || "",
   student: s.student ? { id: s.student._id, name: s.student.name, login: s.student.login, grade: s.student.grade, classLetter: s.student.classLetter } : null,
-  assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title || MAPS_CONFIG[s.assignment.geoquiz?.map]?.title || s.assignment.play?.title, dueAt: s.assignment.dueAt } : null,
+  assignment: s.assignment ? { id: s.assignment._id, title: s.assignment.title || s.assignment.test?.title || s.assignment.mapWork?.title || MAPS_CONFIG[s.assignment.geoquiz?.map]?.title || s.assignment.play?.title, dueAt: s.assignment.dueAt, allowLate: s.assignment.allowLate } : null,
   startedAt: s.startedAt,
   submittedAt: s.submittedAt,
   late: s.late,
@@ -92,7 +93,7 @@ const row = (s, names = new Map()) => ({
 
 const populateList = (query) => query
   .populate("student", "name login grade classLetter")
-  .populate({ path: "assignment", select: "title dueAt test mapWork geoquiz play", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
+  .populate({ path: "assignment", select: "title dueAt allowLate test mapWork geoquiz play", populate: [{ path: "test", select: "title" }, { path: "mapWork", select: "title" }] });
 
 router.get("/", ah(async (req, res) => {
   await finalizeExpired();
@@ -130,7 +131,7 @@ async function finalRows(query) {
       student: first.student,
       assignment: first.assignment,
       submittedAt: g.subs.reduce((d, s) => (s.submittedAt && (!d || s.submittedAt > d) ? s.submittedAt : d), null),
-      attempts: g.subs.map((s) => ({ id: s._id, attempt: s.attempt, status: s.status, mark: s.mark, late: s.late, submittedAt: s.submittedAt })),
+      attempts: g.subs.map((s) => ({ id: s._id, attempt: s.attempt, status: s.status, mark: s.mark, late: s.late, startedAt: s.startedAt, submittedAt: s.submittedAt })),
       mode: g.mode,
       final: g.final
     };
@@ -186,6 +187,43 @@ router.get("/export.csv", ah(async (req, res) => {
     ].map(csvEscape).join(";"));
   });
   sendCsv(res, lines, "results.csv");
+}));
+
+// ------------------------------------------------------------ Скидання оцінок
+// Учень набрав кілька спроб помилково (не розібрався, як проходити тест) — учитель скидає їх:
+// вони не рахуються, спроби повертаються учневі. Скинуте можна повернути назад.
+const idList = z.object({ ids: z.array(objectId).min(1).max(2000) });
+const MAX_PREVIEW = 1000;
+
+// Які спроби з оцінкою не вище max потрапляють під фільтр (для скидання одразу кільком учням).
+router.get("/reset/preview", ah(async (req, res) => {
+  const { max } = parse(z.object({ max: z.coerce.number().int().min(1).max(12) }), req.query);
+  if (!req.query.assignment && !req.query.student && !req.query.grade) throw new HttpError(400, "Спершу оберіть клас, учня або завдання");
+  const filter = { $and: [filterFrom(req.query), RESETTABLE, { mark: { $ne: null, $lte: max } }] };
+  const [subs, total] = await Promise.all([
+    populateList(Submission.find(filter)).sort({ grade: 1, classLetter: 1, student: 1, assignment: 1, attempt: 1 }).limit(MAX_PREVIEW),
+    Submission.countDocuments(filter)
+  ]);
+  res.json({ submissions: subs.map((s) => row(s)), total });
+}));
+
+router.post("/reset", ah(async (req, res) => {
+  res.json({ reset: await resetSubmissions(parse(idList, req.body).ids, req.user._id) });
+}));
+
+router.get("/reset", ah(async (req, res) => {
+  const filter = filterFrom(req.query);
+  const { limit, skip, page } = pageParams(req.query, 500);
+  const [subs, total] = await Promise.all([
+    populateList(ResetSubmission.find(filter)).sort({ resetAt: -1, student: 1, attempt: 1 }).skip(skip).limit(limit),
+    ResetSubmission.countDocuments(filter)
+  ]);
+  const names = await schoolNames([...new Set(subs.map((s) => String(s.school)))]);
+  res.json({ submissions: subs.map((s) => ({ ...row(s, names), resetAt: s.resetAt })), total, page, limit });
+}));
+
+router.post("/restore", ah(async (req, res) => {
+  res.json({ restored: await restoreSubmissions(parse(idList, req.body).ids) });
 }));
 
 router.get("/:id", ah(async (req, res) => {

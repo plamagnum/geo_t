@@ -1,4 +1,4 @@
-import { Activity, Submission } from "../models/index.js";
+import { Activity, Submission, ResetSubmission } from "../models/index.js";
 import { config } from "../config.js";
 
 // IP-адреса (з урахуванням TRUST_PROXY) і браузер клієнта.
@@ -40,9 +40,11 @@ export async function touchClient(sub, req) {
 // Видаляє старі записи журналу й відомості про пристрої в старих роботах.
 export async function cleanupActivity(days = config.logRetentionDays) {
   const cutoff = new Date(Date.now() - days * 86400_000);
+  const old = { "clients.0": { $exists: true }, clients: { $not: { $elemMatch: { lastAt: { $gte: cutoff } } } } };
   const [logs, subs] = await Promise.all([
     Activity.deleteMany({ createdAt: { $lt: cutoff } }),
-    Submission.updateMany({ "clients.0": { $exists: true }, clients: { $not: { $elemMatch: { lastAt: { $gte: cutoff } } } } }, { $unset: { clients: 1 } }, { timestamps: false })
+    Submission.updateMany(old, { $unset: { clients: 1 } }, { timestamps: false }),
+    ResetSubmission.updateMany(old, { $unset: { clients: 1 } }, { timestamps: false })
   ]);
   return { logs: logs.deletedCount, submissions: subs.modifiedCount };
 }

@@ -335,7 +335,8 @@ router.post("/assignments/:id/geoquiz", ah(async (req, res) => {
   if (assignment.dueAt && assignment.dueAt < new Date() && !assignment.allowLate) throw new HttpError(403, "Термін здачі минув");
   const used = await Submission.countDocuments({ assignment: assignment._id, student: req.user._id });
   if (used >= assignment.geoquiz.attempts) throw new HttpError(409, "Спроби вичерпано");
-  const sub = await Submission.create({ assignment: assignment._id, kind: "geoquiz", ...snapshot(req.user, assignment), attempt: used + 1 });
+  const last = await Submission.findOne({ assignment: assignment._id, student: req.user._id }).sort({ attempt: -1 }).select("attempt");
+  const sub = await Submission.create({ assignment: assignment._id, kind: "geoquiz", ...snapshot(req.user, assignment), attempt: (last?.attempt || 0) + 1 });
   let run;
   try {
     run = await startRun(req.user, assignment.geoquiz.map, assignment.geoquiz.difficulty, { assignment, submission: sub });
